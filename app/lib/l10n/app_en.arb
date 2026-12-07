@@ -1,0 +1,86 @@
+{
+  "@@locale": "en",
+  "appTitle": "ScanIt",
+  "offlineBadge": "100% Offline · No Account · No Trackers",
+  "navLibrary": "Library",
+  "navScanner": "Scan",
+  "navSettings": "Settings",
+  "emptyLibraryTitle": "No documents yet",
+  "emptyLibrarySubtitle": "Scan a page or import an image or PDF completely offline.",
+  "actionScanDocument": "Scan Document",
+  "actionImportFile": "Import Image or PDF",
+  "actionImportGallery": "Import from Gallery",
+  "actionSave": "Save",
+  "actionCancel": "Cancel",
+  "actionDelete": "Delete",
+  "actionRename": "Rename",
+  "actionMove": "Move to Folder",
+  "actionShare": "Share",
+  "actionExportPdf": "Export PDF",
+  "actionExportDocx": "Export Word (.docx)",
+  "actionRunOcr": "Run OCR",
+  "actionEdit": "Edit",
+  "actionCopy": "Copy",
+  "searchHint": "Search documents & OCR text...",
+  "folderAll": "All",
+  "newFolder": "New Folder",
+  "sortUpdated": "Recently Updated",
+  "sortName": "Name (A–Z)",
+  "sortSize": "File Size",
+  "sortPages": "Page Count",
+  "documentCount": "{count, plural, =0{0 documents} =1{1 document} other{{count} documents}}",
+  "@documentCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "pageIndicator": "Page {current} of {total}",
+  "@pageIndicator": {
+    "placeholders": {
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "scannerAutoEdge": "Auto-Edge",
+  "scannerManual": "Manual",
+  "scannerPausedTitle": "Camera paused to save battery",
+  "scannerTapToResume": "Tap to Resume",
+  "filterOriginal": "Original",
+  "filterBw": "B&W",
+  "filterGrayscale": "Grayscale",
+  "filterColor": "Color",
+  "filterMagic": "Magic",
+  "ocrLanguageEnglish": "English",
+  "ocrLanguageUrdu": "Urdu",
+  "ocrLanguageBoth": "English + Urdu",
+  "settingsTitle": "Settings",
+  "settingsTheme": "Appearance",
+  "settingsThemeSystem": "System",
+  "settingsThemeLight": "Light",
+  "settingsThemeDark": "Dark",
+  "settingsLanguage": "App Language",
+  "settingsLanguageEnglish": "English",
+  "settingsLanguageUrdu": "اردو (Urdu)",
+  "settingsDefaultQuality": "Default Scan Quality",
+  "settingsDefaultOcrLanguage": "Default OCR Language",
+  "settingsAutoEdgeDetect": "Auto Edge Detection",
+  "settingsAutoSaveGallery": "Save Copies to Gallery",
+  "settingsStorageManagement": "Storage Management",
+  "settingsClearCache": "Clear Temporary Cache",
+  "qualityLow": "Low (1200px)",
+  "qualityMedium": "Medium (1800px)",
+  "qualityHigh": "High (2480px)",
+  "qualityOriginal": "Original",
+  "screenCropTitle": "Crop & Perspective",
+  "screenEnhanceTitle": "Enhance & Filters",
+  "screenOcrTitle": "OCR Editor",
+  "screenEditorTitle": "Document Editor",
+  "screenReaderTitle": "Document Reader",
+  "placeholderScreenNotice": "Module scaffold ready for Phase 3 integration."
+}
