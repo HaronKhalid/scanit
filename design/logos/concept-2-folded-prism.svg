@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg2" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#1E293B"/>
+    </linearGradient>
+    <linearGradient id="topFold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#5EEAD4"/>
+      <stop offset="100%" stop-color="#0D9488"/>
+    </linearGradient>
+    <linearGradient id="midBeam" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#2DD4BF"/>
+    </linearGradient>
+    <linearGradient id="botFold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1D4ED8"/>
+      <stop offset="100%" stop-color="#0B6B63"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="24" y="24" width="464" height="464" rx="112" fill="url(#bg2)"/>
+
+  <!-- Upper Folded Paper Plane ("S" top) -->
+  <path d="M 152 122 L 348 122 C 366 122 374 144 360 156 L 266 244 L 138 244 C 122 244 114 224 126 212 L 152 122 Z" fill="url(#topFold)"/>
+  <!-- Inner Crisp Paper Facet -->
+  <path d="M 164 138 L 322 138 L 258 202 L 146 202 Z" fill="#FFFFFF" fill-opacity="0.92"/>
+
+  <!-- Center Scan Prism Bar -->
+  <rect x="116" y="238" width="280" height="36" rx="18" fill="url(#midBeam)"/>
+
+  <!-- Lower Folded Paper Plane ("S" bottom) -->
+  <path d="M 246 268 L 374 268 C 390 268 398 288 386 300 L 360 390 L 164 390 C 146 390 138 368 152 356 L 246 268 Z" fill="url(#botFold)"/>
+  <!-- Inner Shadow Facet -->
+  <path d="M 254 310 L 366 310 L 348 374 L 190 374 Z" fill="#CCFBF1" fill-opacity="0.88"/>
+</svg>
