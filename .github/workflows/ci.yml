@@ -194,7 +194,7 @@ jobs:
         run: |
           set -euo pipefail
           expected_identity="HaronKhalid <muhammadharoonkhalid786@gmail.com>"
-          conventional_regex='^(feat|fix|docs|test|chore|ci|refactor|perf|build)(\([a-z0-9\-/]+\))?: .+'
+          conventional_regex='^(feat|fix|docs|test|chore|ci|refactor|perf|build)(\([a-z0-9_/-]+\))?: .+'
 
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             commit_range="${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
