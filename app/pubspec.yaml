@@ -1,0 +1,72 @@
+name: scanit
+description: Fast, lightweight, offline document scanner with on-device English and Urdu OCR.
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.13.7
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  flutter_riverpod: ^3.5.0
+  go_router: ^18.1.5
+  camera: ^0.12.2
+  image_picker: ^1.2.4
+  file_picker: ^13.5.0
+  permission_handler: ^13.0.2
+  image: ^4.13.1
+  vector_math: ^2.4.4
+  pdf: ^3.13.1
+  pdf_document: ^16.4.0
+  pdf_cos: ^16.4.0
+  pdf_graphics: ^16.4.0
+  pdfx: ^2.11.1
+  bidi: ^2.0.13
+  arabic_reshaper: ^0.0.1
+  archive: ^4.7.1
+  xml: ">=7.0.0 <7.2.0"
+  sqflite: ^2.4.6
+  path_provider: ^2.1.6
+  path_provider_android: ">=2.2.5 <2.3.0"
+  path: ^1.9.1
+  shared_preferences: ^2.5.6
+  shared_preferences_android: ">=2.3.4 <2.5.0"
+  share_plus: ^13.3.1
+  uuid: ^4.6.0
+  intl: ^0.20.3
+  flutter_svg: ^2.5.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  integration_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  mocktail: ^1.0.5
+  sqflite_common_ffi: ^2.4.7
+  flutter_launcher_icons: ^0.14.4
+
+flutter:
+  uses-material-design: true
+  generate: true
+
+  assets:
+    - assets/tessdata/
+    - assets/icons/
+
+  fonts:
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/Inter-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Inter-Bold.ttf
+          weight: 700
+    - family: Noto Naskh Arabic
+      fonts:
+        - asset: assets/fonts/NotoNaskhArabic-Regular.ttf
+          weight: 400
