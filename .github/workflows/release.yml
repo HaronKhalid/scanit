@@ -1,0 +1,280 @@
+name: ScanIt Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build Signed Release & Publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout tag
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK 36 & NDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: |
+            platform-tools
+            cmdline-tools;latest
+            platforms;android-36
+            build-tools;36.0.0
+            ndk;28.2.13676358
+
+      - name: Set up Flutter 3.47.9 (stable)
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.9'
+          channel: stable
+          cache: true
+
+      - name: Install Dart dependencies
+        working-directory: app
+        run: flutter pub get
+
+      - name: Verify runtime dependency tree (no jni / native_toolchain_c)
+        working-directory: app
+        run: |
+          set -euo pipefail
+          deps_output="$(flutter pub deps --no-dev)"
+          if echo "$deps_output" | grep -Eq '^[^A-Za-z0-9_]*(jni|jni_flutter|native_toolchain_c)\b'; then
+            echo "::error::Forbidden JNI or native_toolchain_c dependency detected in runtime dependency tree."
+            exit 1
+          fi
+
+      - name: Check formatting & static analysis
+        working-directory: app
+        run: |
+          set -euo pipefail
+          targets="lib test"
+          if [ -d integration_test ]; then
+            targets="$targets integration_test"
+          fi
+          dart format --output=none --set-exit-if-changed $targets
+          flutter analyze --fatal-infos
+
+      - name: Run full test suite
+        working-directory: app
+        run: flutter test
+
+      - name: Validate signing secrets & configure ephemeral release signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+
+          missing=()
+          [ -z "${ANDROID_KEYSTORE_BASE64:-}" ] && missing+=("ANDROID_KEYSTORE_BASE64")
+          [ -z "${ANDROID_KEYSTORE_PASSWORD:-}" ] && missing+=("ANDROID_KEYSTORE_PASSWORD")
+          [ -z "${ANDROID_KEY_ALIAS:-}" ] && missing+=("ANDROID_KEY_ALIAS")
+          [ -z "${ANDROID_KEY_PASSWORD:-}" ] && missing+=("ANDROID_KEY_PASSWORD")
+
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "::error::Missing required GitHub Release signing secret(s): ${missing[*]}"
+            exit 1
+          fi
+
+          keystore_path="${RUNNER_TEMP}/scanit-release.jks"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore_path"
+          chmod 600 "$keystore_path"
+
+          cat > app/android/key.properties <<EOF
+          storePassword=${ANDROID_KEYSTORE_PASSWORD}
+          keyPassword=${ANDROID_KEY_PASSWORD}
+          keyAlias=${ANDROID_KEY_ALIAS}
+          storeFile=${keystore_path}
+          EOF
+          chmod 600 app/android/key.properties
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          gradle_path = Path("app/android/app/build.gradle.kts")
+          text = gradle_path.read_text(encoding="utf-8")
+
+          if 'signingConfigs.create("release")' in text or 'signingConfigs.getByName("release")' in text:
+              print("Release signingConfig already present in build.gradle.kts.")
+          else:
+              if "import java.util.Properties" not in text:
+                  text = "import java.util.Properties\n\n" + text
+
+              signing_block = '''    val keystorePropertiesFile = rootProject.file("key.properties")
+              val keystoreProperties = Properties()
+              if (keystorePropertiesFile.exists()) {
+                  keystorePropertiesFile.inputStream().use { keystoreProperties.load(it) }
+              }
+
+              signingConfigs {
+                  create("release") {
+                      if (keystorePropertiesFile.exists()) {
+                          storeFile = file(keystoreProperties.getProperty("storeFile"))
+                          storePassword = keystoreProperties.getProperty("storePassword")
+                          keyAlias = keystoreProperties.getProperty("keyAlias")
+                          keyPassword = keystoreProperties.getProperty("keyPassword")
+                      }
+                  }
+              }
+
+              defaultConfig {'''
+
+              target_default = "    defaultConfig {"
+              if target_default not in text:
+                  raise SystemExit("Could not locate defaultConfig block in build.gradle.kts")
+              text = text.replace(target_default, signing_block, 1)
+
+              target_debug_sign = 'signingConfig = signingConfigs.getByName("debug")'
+              if target_debug_sign not in text:
+                  raise SystemExit("Could not locate debug signingConfig assignment in release buildType")
+              text = text.replace(
+                  target_debug_sign,
+                  'signingConfig = signingConfigs.getByName("release")',
+                  1,
+              )
+
+              gradle_path.write_text(text, encoding="utf-8")
+              print("Configured ephemeral release signingConfig in build.gradle.kts.")
+          PY
+
+      - name: Build signed release split APKs
+        working-directory: app
+        run: flutter build apk --release --split-per-abi
+
+      - name: Build signed release App Bundle (AAB)
+        working-directory: app
+        run: flutter build appbundle --release
+
+      - name: Verify signing, < 40 MB size gate, and offline privacy manifest
+        run: |
+          set -euo pipefail
+
+          # 1. Verify APKs and AAB are signed with release key (not AndroidDebugKey)
+          apksigner_bin="${ANDROID_HOME}/build-tools/36.0.0/apksigner"
+          if [ ! -x "$apksigner_bin" ]; then
+            apksigner_bin="$(find "${ANDROID_HOME}/build-tools" -name apksigner -type f | head -n 1)"
+          fi
+          if [ -z "$apksigner_bin" ] || [ ! -x "$apksigner_bin" ]; then
+            echo "::error::apksigner not found in Android SDK build-tools."
+            exit 1
+          fi
+
+          for apk in \
+            "app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk" \
+            "app/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk"; do
+            cert_info="$("$apksigner_bin" verify --print-certs "$apk")"
+            echo "$cert_info"
+            if echo "$cert_info" | grep -q "CN=Android Debug"; then
+              echo "::error::$apk is signed with AndroidDebugKey instead of the release keystore."
+              exit 1
+            fi
+          done
+
+          aab_verify="$({ jarsigner -verify -verbose -certs app/build/app/outputs/bundle/release/app-release.aab; } 2>&1)"
+          if ! echo "$aab_verify" | grep -q "jar verified."; then
+            echo "::error::app-release.aab signature verification failed."
+            echo "$aab_verify"
+            exit 1
+          fi
+          if echo "$aab_verify" | grep -q "CN=Android Debug"; then
+            echo "::error::app-release.aab is signed with AndroidDebugKey instead of the release keystore."
+            exit 1
+          fi
+
+          # 2. Verify < 40 MB size gate
+          max_bytes=41943040
+          for artifact in \
+            "app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk" \
+            "app/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk" \
+            "app/build/app/outputs/bundle/release/app-release.aab"; do
+            if [ ! -f "$artifact" ]; then
+              echo "::error::Missing release artifact: $artifact"
+              exit 1
+            fi
+            size_bytes=$(stat -c%s "$artifact")
+            size_mb=$(awk "BEGIN {printf \"%.2f\", $size_bytes / 1048576}")
+            if [ "$size_bytes" -le 0 ] || [ "$size_bytes" -ge "$max_bytes" ]; then
+              echo "::error::$artifact size ${size_bytes} bytes (${size_mb} MB) exceeds 40 MB limit."
+              exit 1
+            fi
+            echo "[PASS] $artifact: ${size_bytes} bytes (${size_mb} MB)"
+          done
+
+          # 3. Verify offline privacy manifest gate
+          forbidden_perms=(
+            "android.permission.INTERNET"
+            "android.permission.ACCESS_NETWORK_STATE"
+            "android.permission.RECORD_AUDIO"
+            "android.permission.WAKE_LOCK"
+            "android.permission.WRITE_EXTERNAL_STORAGE"
+          )
+          apkanalyzer_bin="${ANDROID_HOME}/cmdline-tools/latest/bin/apkanalyzer"
+          for apk in \
+            "app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk" \
+            "app/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk"; do
+            apk_manifest="$("$apkanalyzer_bin" manifest print "$apk")"
+            for perm in "${forbidden_perms[@]}"; do
+              if echo "$apk_manifest" | grep -Fq "$perm"; then
+                echo "::error::$(basename "$apk") contains forbidden permission: $perm"
+                exit 1
+              fi
+            done
+            if ! echo "$apk_manifest" | grep -Eq 'android:allowBackup="false"'; then
+              echo "::error::$(basename "$apk") does not enforce android:allowBackup=\"false\"."
+              exit 1
+            fi
+            echo "[PASS] $(basename "$apk") privacy manifest gate passed."
+          done
+
+      - name: Stage release artifacts & generate SHA-256 checksums
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          rm -rf dist
+          mkdir -p dist
+
+          cp app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk \
+            "dist/scanit-${tag}-arm64-v8a-release.apk"
+          cp app/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk \
+            "dist/scanit-${tag}-armeabi-v7a-release.apk"
+          cp app/build/app/outputs/bundle/release/app-release.aab \
+            "dist/scanit-${tag}-release.aab"
+
+          (
+            cd dist
+            sha256sum "scanit-${tag}-arm64-v8a-release.apk" \
+              "scanit-${tag}-armeabi-v7a-release.apk" \
+              "scanit-${tag}-release.aab" > SHA256SUMS.txt
+          )
+          cat dist/SHA256SUMS.txt
+
+      - name: Clean up ephemeral signing files
+        if: always()
+        run: |
+          rm -f "${RUNNER_TEMP}/scanit-release.jks" app/android/key.properties
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            dist/*.apk
+            dist/*.aab
+            dist/SHA256SUMS.txt
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

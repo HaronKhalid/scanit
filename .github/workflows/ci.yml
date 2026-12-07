@@ -1,0 +1,235 @@
+name: ScanIt CI
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+      - 'feature/**'
+  pull_request:
+    branches:
+      - main
+      - develop
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-verify:
+    name: Build, Lint, Test & Privacy Audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK 36 & NDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: |
+            platform-tools
+            cmdline-tools;latest
+            platforms;android-36
+            build-tools;36.0.0
+            ndk;28.2.13676358
+
+      - name: Set up Flutter 3.47.9 (stable)
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.9'
+          channel: stable
+          cache: true
+
+      - name: Install Dart dependencies
+        working-directory: app
+        run: flutter pub get
+
+      - name: Verify runtime dependency tree (no jni / native_toolchain_c)
+        working-directory: app
+        run: |
+          set -euo pipefail
+          deps_output="$(flutter pub deps --no-dev)"
+          echo "$deps_output"
+          if echo "$deps_output" | grep -Eq '^[^A-Za-z0-9_]*(jni|jni_flutter|native_toolchain_c)\b'; then
+            echo "::error::Forbidden JNI or native_toolchain_c dependency detected in runtime dependency tree."
+            exit 1
+          fi
+
+      - name: Check Dart formatting
+        working-directory: app
+        run: |
+          set -euo pipefail
+          targets="lib test"
+          if [ -d integration_test ]; then
+            targets="$targets integration_test"
+          fi
+          dart format --output=none --set-exit-if-changed $targets
+
+      - name: Run Flutter static analyzer
+        working-directory: app
+        run: flutter analyze --fatal-infos
+
+      - name: Run unit & widget tests with coverage
+        working-directory: app
+        run: flutter test --coverage
+
+      - name: Build release split APKs
+        working-directory: app
+        run: flutter build apk --release --split-per-abi
+
+      - name: Build release App Bundle (AAB)
+        working-directory: app
+        run: flutter build appbundle --release
+
+      - name: Verify release APK & AAB size (< 40 MB)
+        run: |
+          set -euo pipefail
+          max_bytes=41943040
+          artifacts=(
+            "app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk"
+            "app/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk"
+            "app/build/app/outputs/bundle/release/app-release.aab"
+          )
+          for artifact in "${artifacts[@]}"; do
+            if [ ! -f "$artifact" ]; then
+              echo "::error::Missing release artifact: $artifact"
+              exit 1
+            fi
+            size_bytes=$(stat -c%s "$artifact")
+            size_mb=$(awk "BEGIN {printf \"%.2f\", $size_bytes / 1048576}")
+            if [ "$size_bytes" -le 0 ] || [ "$size_bytes" -ge "$max_bytes" ]; then
+              echo "::error::$artifact size ${size_bytes} bytes (${size_mb} MB) exceeds limit (< ${max_bytes} bytes)."
+              exit 1
+            fi
+            echo "[PASS] $artifact: ${size_bytes} bytes (${size_mb} MB)"
+          done
+
+      - name: Offline privacy & release manifest permission audit
+        run: |
+          set -euo pipefail
+
+          # 1. Static source audit across app/lib and app/android
+          if grep -rnE '\bHttpClient\b|package:http(/|\b)|package:dio\b|\bDio\s*\(|\b(Socket|RawSocket|ServerSocket|WebSocket)\.(connect|bind)\b' app/lib --include='*.dart'; then
+            echo "::error::Forbidden network client reference found in app/lib."
+            exit 1
+          fi
+
+          if grep -rniE '\badmob\b|\bfirebase\b|\banalytics\b|package:wakelock|wakelock_plus|PowerManager\.WakeLock|FLAG_KEEP_SCREEN_ON|com\.google\.android\.gms|google_mlkit|cunning_document_scanner' app/lib app/android \
+            --include='*.dart' --include='*.kt' --include='*.java' --include='*.xml' --include='*.gradle' --include='*.kts' \
+            --exclude-dir=build --exclude-dir=.gradle; then
+            echo "::error::Forbidden tracker, ad, wakelock, or Play Services reference found."
+            exit 1
+          fi
+
+          # 2. Merged release manifest & split APK manifest checks
+          forbidden_perms=(
+            "android.permission.INTERNET"
+            "android.permission.ACCESS_NETWORK_STATE"
+            "android.permission.RECORD_AUDIO"
+            "android.permission.WAKE_LOCK"
+            "android.permission.WRITE_EXTERNAL_STORAGE"
+          )
+
+          check_manifest_xml() {
+            local label="$1"
+            local xml_content="$2"
+            for perm in "${forbidden_perms[@]}"; do
+              if echo "$xml_content" | grep -Fq "$perm"; then
+                echo "::error::$label contains forbidden permission: $perm"
+                exit 1
+              fi
+            done
+            if ! echo "$xml_content" | grep -Eq 'android:allowBackup="false"'; then
+              echo "::error::$label does not enforce android:allowBackup=\"false\"."
+              exit 1
+            fi
+            echo "[PASS] $label: zero forbidden permissions and allowBackup=false verified."
+          }
+
+          merged_manifest="app/build/app/intermediates/merged_manifests/release/processReleaseManifest/AndroidManifest.xml"
+          if [ ! -f "$merged_manifest" ]; then
+            echo "::error::Merged release manifest not found at $merged_manifest"
+            exit 1
+          fi
+          check_manifest_xml "Merged release manifest" "$(cat "$merged_manifest")"
+
+          apkanalyzer_bin="${ANDROID_HOME:-}/cmdline-tools/latest/bin/apkanalyzer"
+          if [ ! -x "$apkanalyzer_bin" ]; then
+            apkanalyzer_bin="$(command -v apkanalyzer || true)"
+          fi
+          if [ -z "$apkanalyzer_bin" ] || [ ! -x "$apkanalyzer_bin" ]; then
+            echo "::error::apkanalyzer executable not found in Android SDK."
+            exit 1
+          fi
+
+          for apk in \
+            "app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk" \
+            "app/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk"; do
+            apk_manifest="$("$apkanalyzer_bin" manifest print "$apk")"
+            check_manifest_xml "APK manifest ($(basename "$apk"))" "$apk_manifest"
+          done
+
+      - name: Git hygiene & secret scan
+        run: |
+          set -euo pipefail
+          expected_identity="HaronKhalid <muhammadharoonkhalid786@gmail.com>"
+          conventional_regex='^(feat|fix|docs|test|chore|ci|refactor|perf|build)(\([a-z0-9\-/]+\))?: .+'
+
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            commit_range="${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
+          else
+            commit_range="HEAD"
+          fi
+
+          commit_count=0
+          while IFS='|' read -r hash author committer subject; do
+            [ -z "$hash" ] && continue
+            commit_count=$((commit_count + 1))
+            if [ "$author" != "$expected_identity" ]; then
+              echo "::error::Commit $hash has invalid author '$author' (expected '$expected_identity')."
+              exit 1
+            fi
+            if [ "$committer" != "$expected_identity" ]; then
+              echo "::error::Commit $hash has invalid committer '$committer' (expected '$expected_identity')."
+              exit 1
+            fi
+            if ! [[ "$subject" =~ $conventional_regex ]]; then
+              echo "::error::Commit $hash subject does not follow Conventional Commits: '$subject'"
+              exit 1
+            fi
+            body="$(git show -s --format='%B' "$hash")"
+            if echo "$body" | grep -qiE 'Co-authored-by'; then
+              echo "::error::Commit $hash contains forbidden trailer."
+              exit 1
+            fi
+          done < <(git log "$commit_range" --format="%H|%an <%ae>|%cn <%ce>|%s")
+
+          echo "[PASS] Verified $commit_count commit(s) for author/committer identity and Conventional Commits."
+
+          if git ls-files | grep -qiE '(\.jks$|\.keystore$|(^|/)key\.properties$|(^|/)\.env(\..+)?$)'; then
+            echo "::error::Tracked keystore, key.properties, or .env secret file detected."
+            exit 1
+          fi
+          echo "[PASS] Zero tracked keystores, key.properties, or .env files."
+
+      - name: Upload release artifacts & test coverage
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: scanit-ci-artifacts-${{ github.run_number }}
+          retention-days: 14
+          path: |
+            app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+            app/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
+            app/build/app/outputs/bundle/release/app-release.aab
+            app/coverage/lcov.info
