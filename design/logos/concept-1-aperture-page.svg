@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg1" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0D8A7E"/>
+      <stop offset="55%" stop-color="#0B6B63"/>
+      <stop offset="100%" stop-color="#063B43"/>
+    </linearGradient>
+    <linearGradient id="pageGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#E6FFFA"/>
+    </linearGradient>
+    <linearGradient id="beamGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#2DD4BF" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#2DD4BF" stop-opacity="0.95"/>
+      <stop offset="100%" stop-color="#2DD4BF" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Squircle Badge -->
+  <rect x="24" y="24" width="464" height="464" rx="112" fill="url(#bg1)"/>
+
+  <!-- Subtle Optical Aperture Ring -->
+  <circle cx="256" cy="256" r="176" fill="none" stroke="#5EEAD4" stroke-opacity="0.22" stroke-width="10"/>
+  <path d="M 110 170 A 168 168 0 0 1 256 88" fill="none" stroke="#5EEAD4" stroke-width="10" stroke-linecap="round"/>
+  <path d="M 402 342 A 168 168 0 0 1 256 424" fill="none" stroke="#5EEAD4" stroke-width="10" stroke-linecap="round"/>
+
+  <!-- Folded Document Sheet -->
+  <path d="M 168 120 H 294 L 356 182 V 376 A 20 20 0 0 1 336 396 H 168 A 20 20 0 0 1 148 376 V 140 A 20 20 0 0 1 168 120 Z" fill="url(#pageGrad)"/>
+  <!-- Folded Corner -->
+  <path d="M 294 120 V 166 A 16 16 0 0 0 310 182 H 356 Z" fill="#5EEAD4"/>
+
+  <!-- Document Text Lines -->
+  <rect x="182" y="210" width="112" height="14" rx="7" fill="#0B6B63" fill-opacity="0.85"/>
+  <rect x="182" y="242" width="140" height="12" rx="6" fill="#0B6B63" fill-opacity="0.35"/>
+  <rect x="182" y="270" width="124" height="12" rx="6" fill="#0B6B63" fill-opacity="0.35"/>
+
+  <!-- Scan Beam Sweep -->
+  <rect x="128" y="302" width="256" height="8" rx="4" fill="url(#beamGrad)"/>
+  <rect x="182" y="326" width="94" height="12" rx="6" fill="#0B6B63" fill-opacity="0.25"/>
+
+  <!-- Precision Viewfinder Ticks -->
+  <circle cx="256" cy="256" r="196" fill="none" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="2"/>
+</svg>
