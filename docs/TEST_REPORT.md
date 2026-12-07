@@ -144,12 +144,12 @@ Executed `powershell -ExecutionPolicy Bypass -File tests/scripts/check_privacy_a
 - **Status:** **Host Android release APK blocked by missing NDK `28.2.13676358` / `dl.google.com` network stall.**
 - Verified on disk that `C:\Android\sdk\ndk\28.2.13676358` is not installed (`C:\Android\sdk\ndk` is empty), and Flutter `3.47.9` Gradle configuration triggers `forceNdkDownload` when building Android release binaries without that NDK directory present.
 - Verified all Android release build and hardening configuration files are present and valid:
-  - `app/android/app/build.gradle.kts` (`compileSdk = 36`, `minSdk = 24`, `targetSdk = 35`, `isMinifyEnabled = true`, `isShrinkResources = true`, ProGuard config, `arm64-v8a` / `armeabi-v7a` ABI filtering, `cz.adaptech.tesseract4android:tesseract4android:4.9.0`)
+  - `app/android/app/build.gradle.kts` (`compileSdk = 37`, `minSdk = 24`, `targetSdk = 35`, `isMinifyEnabled = true`, `isShrinkResources = true`, ProGuard config, `arm64-v8a` / `armeabi-v7a` ABI filtering, `cz.adaptech.tesseract4android:tesseract4android:4.9.0`)
   - `app/android/app/proguard-rules.pro` (keep rules for `com.googlecode.tesseract.android.**`, `cz.adaptech.tesseract.android.**`, and `com.googlecode.leptonica.android.**`)
   - `app/android/app/src/release/AndroidManifest.xml` (strips network, audio, wakelock, and external storage write permissions)
 
 ### 6.2 CI Release & Verification Pipeline
-- **CI Workflow Configured:** `.github/workflows/ci.yml` (and `.github/workflows/release.yml` for tagged signed releases) provisions `ndk;28.2.13676358` along with Android SDK `36` and JDK `21`, executes `flutter build apk --release --split-per-abi` and `flutter build appbundle --release`, enforces the `< 40 MB` (`41,943,040` bytes) artifact size limit, and verifies the merged release manifest and split APK manifests with `apkanalyzer`.
+- **CI Workflow Configured:** `.github/workflows/ci.yml` (and `.github/workflows/release.yml` for tagged signed releases) provisions `ndk;28.2.13676358` along with Android SDK `37` (`platforms;android-37.0`) and JDK `21`, executes `flutter build apk --release --split-per-abi` and `flutter build appbundle --release`, enforces the `< 40 MB` (`41,943,040` bytes) artifact size limit, and verifies the merged release manifest and split APK manifests with `apkanalyzer`.
 
 ---
 

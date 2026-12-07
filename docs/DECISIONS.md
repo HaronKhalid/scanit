@@ -8,12 +8,12 @@ This document records the core technology, platform, dependency, build-size, and
 
 ### Decision
 - **Framework:** Flutter `3.47.9` (stable) with Dart `3.13.7`.
-- **Primary Target:** Android (`minSdk = 24` / Android 7.0, `targetSdk = 35`, `compileSdk = 36`).
+- **Primary Target:** Android (`minSdk = 24` / Android 7.0, `targetSdk = 35`, `compileSdk = 37`).
 - **Secondary Readiness:** Portable pure-Dart business logic, storage abstractions, and adaptive UI (`<600dp` phone, `600–839dp` tablet, `>=840dp` large tablet) prepared for future iOS and desktop targets.
 
 ### Rationale & Rejected Alternatives
 - **Why Flutter + Dart:** Delivers 60 fps Impeller/Skia rendering, first-class `Isolate` concurrency for background image processing and PDF/DOCX generation without blocking the UI thread, and fast host-native unit/widget testing without requiring a physical Android device for core logic verification.
-- **Why `minSdk 24` / `targetSdk 35` / `compileSdk 36`:** Android 7.0+ covers >98% of active devices while guaranteeing modern CameraX support, Android's native `android.graphics.pdf.PdfRenderer`, and scoped storage compatibility.
+- **Why `minSdk 24` / `targetSdk 35` / `compileSdk 37`:** Android 7.0+ covers >98% of active devices while guaranteeing modern CameraX support, Android's native `android.graphics.pdf.PdfRenderer`, and scoped storage compatibility.
 - **Rejected — Native-only Kotlin:** Doubles implementation effort for future cross-platform targets while providing no advantage for UI velocity.
 - **Rejected — React Native:** Introduces JavaScript bridge serialization overhead when passing high-resolution image buffers and lacks Dart's zero-copy / isolated worker ergonomics.
 
