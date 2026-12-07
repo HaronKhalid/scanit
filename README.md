@@ -131,7 +131,7 @@ scanit/
 
 - **Flutter SDK:** `3.47.9` (`stable` channel, Dart `3.13.7`)
 - **Java:** Temurin JDK `21`
-- **Android SDK:** Platform `android-36`, Build-Tools `36.0.0`, `cmdline-tools;latest`, `platform-tools` (`minSdk 24`, `targetSdk 35`, `compileSdk 36`; NDK is not required for pure-Dart + prebuilt `tesseract4android` builds)
+- **Android SDK:** Platform `android-37.0`, Build-Tools `36.0.0`, `cmdline-tools;latest`, `platform-tools` (`minSdk 24`, `targetSdk 35`, `compileSdk 37`; NDK is not required for pure-Dart + prebuilt `tesseract4android` builds)
 
 ### Environment Setup
 
