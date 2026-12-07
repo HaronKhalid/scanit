@@ -1,8 +1,30 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:pdf_document/pdf_document.dart' as pdoc;
+import 'package:uuid/uuid.dart';
 
+import '../../features/editor/document_editor_screen.dart';
+import '../../features/editor/pdf_manipulation_service.dart';
+import '../../features/enhancement/crop_perspective_screen.dart';
+import '../../features/enhancement/enhance_filter_screen.dart';
+import '../../features/export/export_sheet.dart';
+import '../../features/export/pdf_export_service.dart';
+import '../../features/library/library_controller.dart';
+import '../../features/library/library_screen.dart';
+import '../../features/ocr/ocr_screen.dart';
+import '../../features/reader/document_reader_screen.dart';
+import '../../features/scanner/document_importer.dart';
+import '../../features/scanner/scanner_screen.dart';
+import '../../features/settings/settings_screen.dart';
 import '../../l10n/app_localizations.dart';
+import '../models/models.dart';
+import '../storage/library_repository.dart';
+import '../storage/settings_repository.dart';
+import '../storage/vault_storage.dart';
 import '../theme/scanit_tokens.dart';
 import '../widgets/adaptive_scaffold.dart';
 import '../widgets/empty_state_view.dart';
@@ -52,9 +74,202 @@ class RouteBuilderRegistry {
   final WidgetBuilder? settingsBuilder;
 }
 
-final routeRegistryProvider = Provider<RouteBuilderRegistry>(
-  (ref) => const RouteBuilderRegistry(),
-);
+final routeRegistryProvider = Provider<RouteBuilderRegistry>((ref) {
+  return RouteBuilderRegistry(
+    libraryBuilder: (context) => LibraryScreen(
+      onImportDocument: (_) async {
+        final settings = ref.read(appSettingsProvider);
+        final importer = ref.read(documentImporterProvider);
+        await importer.importFromFiles(
+          quality: settings.defaultQuality,
+          autoDetectQuad: settings.autoEdgeDetect,
+        );
+        await ref.read(libraryControllerProvider.notifier).refresh();
+      },
+      onExportDocument: (doc, {format}) async {
+        if (!context.mounted) return;
+        await ExportSheet.show(
+          context,
+          documentId: doc.id,
+          initialFormat: format == 'docx'
+              ? ExportFormat.docx
+              : ExportFormat.pdf,
+        );
+      },
+      onMergeDocuments: (docs) async {
+        if (docs.length < 2) return;
+        await _mergeSelectedDocuments(context, ref, docs);
+      },
+    ),
+    scannerBuilder: (context) => ScannerScreen(
+      onScanComplete: (doc, pages) {
+        unawaited(ref.read(libraryControllerProvider.notifier).refresh());
+        if (doc.sourceType != DocumentSourceType.importedPdf &&
+            pages.isNotEmpty) {
+          context.pushReplacement(
+            ScanItRoutes.cropPath(doc.id, pages.first.id),
+          );
+        } else {
+          context.pushReplacement(ScanItRoutes.readerPath(doc.id));
+        }
+      },
+    ),
+    cropBuilder: (context, docId, pageId) => CropPerspectiveScreen(
+      docId: docId,
+      pageId: pageId,
+      onCropApplied: (updatedPage) {
+        unawaited(ref.read(libraryControllerProvider.notifier).refresh());
+        context.pushReplacement(
+          ScanItRoutes.enhancePath(docId, updatedPage.id),
+        );
+      },
+    ),
+    enhanceBuilder: (context, docId, pageId) => EnhanceFilterScreen(
+      docId: docId,
+      pageId: pageId,
+      onSaved: (_) {
+        unawaited(ref.read(libraryControllerProvider.notifier).refresh());
+        context.pushReplacement(ScanItRoutes.readerPath(docId));
+      },
+    ),
+    ocrBuilder: (context, docId) => OcrScreen(
+      documentId: docId,
+      onExportPdf: (doc, _) => ExportSheet.show(
+        context,
+        documentId: doc.id,
+        initialFormat: ExportFormat.pdf,
+      ),
+      onExportDocx: (doc, _) => ExportSheet.show(
+        context,
+        documentId: doc.id,
+        initialFormat: ExportFormat.docx,
+      ),
+    ),
+    editorBuilder: (context, docId) => DocumentEditorScreen(
+      documentId: docId,
+      onExportRequested: (doc, _) =>
+          ExportSheet.show(context, documentId: doc.id),
+      onAddPageRequested: () => context.push(ScanItRoutes.scanner),
+    ),
+    readerBuilder: (context, docId) => DocumentReaderScreen(
+      documentId: docId,
+      onExportDocument: (doc) => ExportSheet.show(context, documentId: doc.id),
+    ),
+    settingsBuilder: (_) => const SettingsScreen(),
+  );
+});
+
+Future<void> _mergeSelectedDocuments(
+  BuildContext context,
+  Ref ref,
+  List<ScanDocument> docs,
+) async {
+  if (docs.length < 2) return;
+  final repo = ref.read(libraryRepositoryProvider);
+  final vault = ref.read(vaultStorageProvider);
+  final vaultRoot = await vault.getVaultRoot();
+  final pdfManip = ref.read(pdfManipulationServiceProvider);
+  final pdfExport = ref.read(pdfExportServiceProvider);
+
+  final tempFiles = <File>[];
+  final pdfPaths = <String>[];
+  PdfExportFontBundle? cachedFonts;
+
+  try {
+    for (final doc in docs) {
+      if (doc.sourceType == DocumentSourceType.importedPdf &&
+          doc.importedPdfRelPath != null &&
+          doc.importedPdfRelPath!.isNotEmpty) {
+        final pdfFile = await vault.resolveFile(doc.importedPdfRelPath!);
+        if (pdfFile.existsSync()) {
+          pdfPaths.add(pdfFile.path);
+          continue;
+        }
+      }
+
+      final pages = await repo.getPagesForDocument(doc.id);
+      if (pages.isEmpty) continue;
+      cachedFonts ??= await PdfExportFontBundle.loadFromAssets();
+      final tempFile = await vault.resolveFile(
+        vault.tempRelPath(
+          'merge_${doc.id}_${DateTime.now().microsecondsSinceEpoch}.pdf',
+        ),
+      );
+      await pdfExport.exportToFile(
+        document: doc,
+        pages: pages,
+        fonts: cachedFonts,
+        outputPath: tempFile.path,
+        vaultRootPath: vaultRoot.path,
+      );
+      tempFiles.add(tempFile);
+      pdfPaths.add(tempFile.path);
+    }
+
+    if (pdfPaths.length < 2) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Select at least 2 documents with pages to merge.'),
+          ),
+        );
+      }
+      return;
+    }
+
+    final newId = const Uuid().v4();
+    final outRel = vault.importedPdfRelPath(newId);
+    final outFile = await vault.resolveFile(outRel);
+    await pdfManip.mergePdfs(pdfPaths, outFile.path);
+
+    final bytes = await outFile.readAsBytes();
+    final parsed = pdoc.PdfDocument.open(bytes);
+    final pageCount = parsed.pageCount;
+
+    String? thumbRel;
+    final firstThumbBytes = await const DefaultPdfImportInspector()
+        .renderFirstPageThumbnail(outFile.path);
+    if (firstThumbBytes != null && firstThumbBytes.isNotEmpty) {
+      thumbRel = vault.documentThumbnailRelPath(newId);
+      await vault.writeBytesAtomic(thumbRel, firstThumbBytes);
+    }
+
+    final now = DateTime.now();
+    final mergedDoc = ScanDocument(
+      id: newId,
+      title: '${docs.first.title} (Merged)',
+      folderId: docs.first.folderId,
+      sourceType: DocumentSourceType.importedPdf,
+      importedPdfRelPath: outRel,
+      pageCount: pageCount,
+      byteSize: bytes.length,
+      thumbnailRelPath: thumbRel,
+      createdAt: now,
+      updatedAt: now,
+    );
+    await repo.insertDocumentWithPages(mergedDoc, const []);
+    await ref.read(libraryControllerProvider.notifier).refresh();
+
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Merged $pageCount pages into "${mergedDoc.title}"'),
+        ),
+      );
+    }
+  } catch (e) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Merge failed: $e')));
+    }
+  } finally {
+    for (final tmp in tempFiles) {
+      if (tmp.existsSync()) {
+        await tmp.delete();
+      }
+    }
+  }
+}
 
 final appRouterProvider = Provider<GoRouter>((ref) {
   final registry = ref.watch(routeRegistryProvider);
