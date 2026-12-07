@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg3" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#F8FAFC"/>
+      <stop offset="100%" stop-color="#E2E8F0"/>
+    </linearGradient>
+    <linearGradient id="sweep3" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0B6B63" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#1D4ED8" stop-opacity="0.05"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="24" y="24" width="464" height="464" rx="112" fill="url(#bg3)" stroke="#CBD5E1" stroke-width="4"/>
+
+  <!-- Corner Brackets (Auto Edge Detection) -->
+  <path d="M 104 172 V 124 A 20 20 0 0 1 124 104 H 172" fill="none" stroke="#0B6B63" stroke-width="18" stroke-linecap="round"/>
+  <path d="M 340 104 H 388 A 20 20 0 0 1 408 124 V 172" fill="none" stroke="#0B6B63" stroke-width="18" stroke-linecap="round"/>
+  <path d="M 408 340 V 388 A 20 20 0 0 1 388 408 H 340" fill="none" stroke="#0B6B63" stroke-width="18" stroke-linecap="round"/>
+  <path d="M 172 408 H 124 A 20 20 0 0 1 104 388 V 340" fill="none" stroke="#0B6B63" stroke-width="18" stroke-linecap="round"/>
+
+  <!-- Centered Document Card -->
+  <rect x="148" y="136" width="216" height="240" rx="18" fill="#FFFFFF" stroke="#94A3B8" stroke-width="3"/>
+  <path d="M 148 154 A 18 18 0 0 1 166 136 H 346 A 18 18 0 0 1 364 154 V 270 L 148 310 Z" fill="url(#sweep3)"/>
+
+  <!-- OCR Lines + Highlighted Recognized Word -->
+  <rect x="178" y="176" width="120" height="14" rx="7" fill="#0F172A"/>
+  <rect x="178" y="210" width="156" height="12" rx="6" fill="#64748B"/>
+  <rect x="178" y="242" width="84" height="16" rx="5" fill="#2DD4BF"/>
+  <rect x="272" y="244" width="62" height="12" rx="6" fill="#64748B"/>
+  <rect x="178" y="276" width="144" height="12" rx="6" fill="#94A3B8"/>
+  <rect x="178" y="308" width="110" height="12" rx="6" fill="#94A3B8"/>
+  <!-- Corner Scan Laser -->
+  <line x1="128" y1="274" x2="384" y2="274" stroke="#0B6B63" stroke-width="5" stroke-linecap="round" stroke-dasharray="10 8"/>
+</svg>
