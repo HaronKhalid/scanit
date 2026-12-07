@@ -105,93 +105,100 @@ class _BatchThumbnailTile extends StatelessWidget {
     final tokens = context.scanItTokens;
     final file = File(page.sourcePath);
 
-    return Semantics(
-      label: 'Captured page ${index + 1}',
-      button: true,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          InkWell(
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Semantics(
+          label: 'Captured page ${index + 1}',
+          button: true,
+          excludeSemantics: true,
+          child: InkWell(
             onTap: onTap,
             borderRadius: BorderRadius.circular(ScanItTokens.radiusSm),
-            child: Container(
-              width: 54,
-              height: 72,
-              decoration: BoxDecoration(
-                color: tokens.bgSurfaceElevated,
-                borderRadius: BorderRadius.circular(ScanItTokens.radiusSm),
-                border: Border.all(
-                  color: isSelected
-                      ? tokens.scannerQuadStroke
-                      : tokens.borderStrong,
-                  width: isSelected ? 2 : 1,
-                ),
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: file.existsSync()
-                  ? Image.file(
-                      file,
-                      fit: BoxFit.cover,
-                      cacheWidth: 160,
-                      errorBuilder: (_, _, _) => const Icon(
-                        Icons.description_outlined,
-                        color: Colors.white70,
-                      ),
-                    )
-                  : const Icon(
-                      Icons.description_outlined,
-                      color: Colors.white70,
+            child: Stack(
+              children: [
+                Container(
+                  width: 54,
+                  height: 72,
+                  decoration: BoxDecoration(
+                    color: tokens.bgSurfaceElevated,
+                    borderRadius: BorderRadius.circular(ScanItTokens.radiusSm),
+                    border: Border.all(
+                      color: isSelected
+                          ? tokens.scannerQuadStroke
+                          : tokens.borderStrong,
+                      width: isSelected ? 2 : 1,
                     ),
-            ),
-          ),
-          Positioned(
-            left: 4,
-            bottom: 4,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-              decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.72),
-                borderRadius: BorderRadius.circular(ScanItTokens.radiusXs),
-              ),
-              child: Text(
-                '${index + 1}',
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 10,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-          ),
-          Positioned(
-            top: -8,
-            right: -8,
-            child: Semantics(
-              label: 'Remove page ${index + 1}',
-              button: true,
-              child: SizedBox(
-                width: 28,
-                height: 28,
-                child: IconButton(
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(
-                    minWidth: 28,
-                    minHeight: 28,
                   ),
-                  style: IconButton.styleFrom(
-                    backgroundColor: Colors.black.withValues(alpha: 0.78),
-                    foregroundColor: Colors.white,
-                  ),
-                  iconSize: 14,
-                  tooltip: 'Remove page ${index + 1}',
-                  onPressed: onRemove,
-                  icon: const Icon(Icons.close),
+                  clipBehavior: Clip.antiAlias,
+                  child: file.existsSync()
+                      ? Image.file(
+                          file,
+                          fit: BoxFit.cover,
+                          cacheWidth: 160,
+                          errorBuilder: (_, _, _) => const Icon(
+                            Icons.description_outlined,
+                            color: Colors.white70,
+                          ),
+                        )
+                      : const Icon(
+                          Icons.description_outlined,
+                          color: Colors.white70,
+                        ),
                 ),
+                Positioned(
+                  left: 4,
+                  bottom: 4,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 5,
+                      vertical: 1,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.72),
+                      borderRadius: BorderRadius.circular(
+                        ScanItTokens.radiusXs,
+                      ),
+                    ),
+                    child: Text(
+                      '${index + 1}',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        Positioned(
+          top: -8,
+          right: -8,
+          child: Semantics(
+            label: 'Remove page ${index + 1}',
+            button: true,
+            excludeSemantics: true,
+            child: SizedBox(
+              width: 28,
+              height: 28,
+              child: IconButton(
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                style: IconButton.styleFrom(
+                  backgroundColor: Colors.black.withValues(alpha: 0.78),
+                  foregroundColor: Colors.white,
+                ),
+                iconSize: 14,
+                onPressed: onRemove,
+                icon: const Icon(Icons.close),
               ),
             ),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

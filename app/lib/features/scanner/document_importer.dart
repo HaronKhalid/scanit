@@ -223,6 +223,93 @@ class DocumentImporter {
     return doc;
   }
 
+  /// Appends newly captured pages onto an existing [ScanDocument].
+  Future<ScanDocument?> appendPagesToDocument(
+    String documentId,
+    List<BatchCapturedPage> capturedPages, {
+    ScanQuality quality = ScanQuality.high,
+    FilterPreset defaultFilter = FilterPreset.magic,
+  }) async {
+    final doc = await _library.getDocument(documentId);
+    if (doc == null || capturedPages.isEmpty) return doc;
+
+    final existingPages = await _library.getPagesForDocument(documentId);
+    final newPages = <ScanPage>[];
+    var addedBytes = 0;
+
+    for (var i = 0; i < capturedPages.length; i++) {
+      final item = capturedPages[i];
+      final pageId = _uuid.v4();
+      final origRel = _vault.originalPageRelPath(documentId, pageId);
+      final procRel = _vault.processedPageRelPath(documentId, pageId);
+      final thumbRel = _vault.pageThumbnailRelPath(documentId, pageId);
+
+      final origFile = await _copyAsOriginalJpeg(item.sourcePath, origRel);
+      addedBytes += await origFile.length();
+
+      final procFile = await _vault.resolveFile(procRel);
+      final thumbFile = await _vault.resolveFile(thumbRel);
+
+      final params = EnhancementParams(
+        filter: defaultFilter,
+        rotationQuarterTurns: item.rotationQuarterTurns,
+        cropQuad: item.detectedQuad ?? QuadPoints.fullFrame,
+      );
+
+      final processed = await processPageInIsolate(
+        ProcessPageRequest(
+          sourcePath: origFile.path,
+          outputPath: procFile.path,
+          thumbPath: thumbFile.path,
+          params: params,
+          maxOutputDim: quality.maxDim,
+          jpegQuality: quality.jpegQuality,
+        ),
+      );
+      addedBytes += processed.byteSize;
+      if (thumbFile.existsSync()) {
+        addedBytes += await thumbFile.length();
+      }
+
+      newPages.add(
+        ScanPage(
+          id: pageId,
+          documentId: documentId,
+          pageIndex: existingPages.length + i,
+          originalRelPath: origRel,
+          processedRelPath: procRel,
+          thumbnailRelPath: thumbRel,
+          width: processed.width,
+          height: processed.height,
+          enhancement: params,
+        ),
+      );
+    }
+
+    var docThumbRel = doc.thumbnailRelPath;
+    if ((docThumbRel == null || docThumbRel.isEmpty) && newPages.isNotEmpty) {
+      final firstThumbFile = await _vault.resolveFile(
+        newPages.first.thumbnailRelPath,
+      );
+      if (firstThumbFile.existsSync()) {
+        docThumbRel = _vault.documentThumbnailRelPath(documentId);
+        await _vault.copyFileAtomic(firstThumbFile.path, docThumbRel);
+      }
+    }
+
+    final updatedDoc = doc.copyWith(
+      pageCount: existingPages.length + newPages.length,
+      byteSize: doc.byteSize + addedBytes,
+      thumbnailRelPath: docThumbRel,
+      updatedAt: DateTime.now(),
+    );
+    await _library.insertDocumentWithPages(updatedDoc, [
+      ...existingPages,
+      ...newPages,
+    ]);
+    return updatedDoc;
+  }
+
   /// Opens the gallery picker and imports selected images as a document.
   Future<List<ScanDocument>> importFromGallery({
     String? folderId,

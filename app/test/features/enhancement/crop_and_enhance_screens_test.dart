@@ -95,7 +95,14 @@ void main() {
   tearDown(() async {
     await dbHelper.close();
     if (tempDir.existsSync()) {
-      await tempDir.delete(recursive: true);
+      for (var attempt = 0; attempt < 5; attempt++) {
+        try {
+          await tempDir.delete(recursive: true);
+          break;
+        } on FileSystemException {
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+        }
+      }
     }
   });
 
@@ -123,22 +130,22 @@ void main() {
             libraryRepositoryOverride: repo,
             vaultStorageOverride: vault,
             onCropApplied: (updated) => appliedPage = updated,
+            useIsolate: false,
           ),
         ),
       );
-      await tester.runAsync(() async {
-        for (var i = 0; i < 60; i++) {
-          await Future<void>.delayed(const Duration(milliseconds: 50));
-          await tester.pump();
-          if (find
-              .bySemanticsLabel('Top-left crop handle')
-              .evaluate()
-              .isNotEmpty) {
-            break;
-          }
+      for (var i = 0; i < 60; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 25)),
+        );
+        await tester.pump();
+        if (find
+            .bySemanticsLabel('Top-left crop handle')
+            .evaluate()
+            .isNotEmpty) {
+          break;
         }
-      });
-      await tester.pump();
+      }
 
       expect(find.bySemanticsLabel('Top-left crop handle'), findsOneWidget);
       expect(find.bySemanticsLabel('Top-right crop handle'), findsOneWidget);
@@ -166,20 +173,26 @@ void main() {
 
       await tester.tap(find.bySemanticsLabel('Apply Crop'));
       await tester.pump();
-      await tester.runAsync(() async {
-        for (var i = 0; i < 80 && appliedPage == null; i++) {
-          await Future<void>.delayed(const Duration(milliseconds: 50));
-          await tester.pump();
-        }
-      });
+      for (var i = 0; i < 80 && appliedPage == null; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 25)),
+        );
+        await tester.pump();
+      }
 
       expect(appliedPage, isNotNull);
       expect(appliedPage!.enhancement.rotationQuarterTurns, 1);
       expect(appliedPage!.enhancement.cropQuad.isFullFrame, isFalse);
 
       // Original raw file remains immutable.
-      final origFile = await vault.resolveFile(appliedPage!.originalRelPath);
-      expect(await origFile.readAsBytes(), originalBytes);
+      final origBytesAfter = await tester.runAsync(() async {
+        final origFile = await vault.resolveFile(appliedPage!.originalRelPath);
+        return origFile.readAsBytes();
+      });
+      expect(origBytesAfter, originalBytes);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
     },
   );
 
@@ -196,19 +209,19 @@ void main() {
             libraryRepositoryOverride: repo,
             vaultStorageOverride: vault,
             onSaved: (updated) => savedPage = updated,
+            useIsolate: false,
           ),
         ),
       );
-      await tester.runAsync(() async {
-        for (var i = 0; i < 60; i++) {
-          await Future<void>.delayed(const Duration(milliseconds: 50));
-          await tester.pump();
-          if (find.bySemanticsLabel('Original filter').evaluate().isNotEmpty) {
-            break;
-          }
+      for (var i = 0; i < 60; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 25)),
+        );
+        await tester.pump();
+        if (find.bySemanticsLabel('Original filter').evaluate().isNotEmpty) {
+          break;
         }
-      });
-      await tester.pump();
+      }
 
       expect(find.bySemanticsLabel('Original filter'), findsOneWidget);
       expect(find.bySemanticsLabel('B&W filter'), findsOneWidget);
@@ -226,19 +239,28 @@ void main() {
 
       await tester.tap(find.bySemanticsLabel('Save'));
       await tester.pump();
-      await tester.runAsync(() async {
-        for (var i = 0; i < 80 && savedPage == null; i++) {
-          await Future<void>.delayed(const Duration(milliseconds: 50));
-          await tester.pump();
-        }
-      });
+      for (var i = 0; i < 80 && savedPage == null; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 25)),
+        );
+        await tester.pump();
+      }
 
       expect(savedPage, isNotNull);
       expect(savedPage!.enhancement.filter, FilterPreset.bw);
       expect(savedPage!.enhancement.shadowRemoval, isTrue);
 
-      final origFile = await vault.resolveFile(savedPage!.originalRelPath);
-      expect(await origFile.readAsBytes(), originalBytes);
+      final origBytesAfter = await tester.runAsync(() async {
+        final origFile = await vault.resolveFile(savedPage!.originalRelPath);
+        return origFile.readAsBytes();
+      });
+      expect(origBytesAfter, originalBytes);
+
+      // Unmount widget and let any active preset-thumb Isolate finish before tearDown.
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 500)),
+      );
     },
   );
 }

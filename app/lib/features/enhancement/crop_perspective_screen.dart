@@ -26,6 +26,7 @@ class CropPerspectiveScreen extends ConsumerStatefulWidget {
     this.libraryRepositoryOverride,
     this.vaultStorageOverride,
     this.onCropApplied,
+    this.useIsolate = true,
   });
 
   final String docId;
@@ -33,6 +34,7 @@ class CropPerspectiveScreen extends ConsumerStatefulWidget {
   final LibraryRepository? libraryRepositoryOverride;
   final VaultStorage? vaultStorageOverride;
   final void Function(ScanPage updatedPage)? onCropApplied;
+  final bool useIsolate;
 
   @override
   ConsumerState<CropPerspectiveScreen> createState() =>
@@ -145,7 +147,10 @@ class _CropPerspectiveScreenState extends ConsumerState<CropPerspectiveScreen> {
     if (bytes == null || _isDetecting) return;
     setState(() => _isDetecting = true);
     try {
-      final detected = await detectDocumentQuad(bytes);
+      final detected = await detectDocumentQuad(
+        bytes,
+        useIsolate: widget.useIsolate,
+      );
       if (!mounted) return;
       if (detected != null) {
         setState(() {
@@ -242,6 +247,7 @@ class _CropPerspectiveScreenState extends ConsumerState<CropPerspectiveScreen> {
           maxOutputDim: quality.maxDim,
           jpegQuality: quality.jpegQuality,
         ),
+        useIsolate: widget.useIsolate,
       );
 
       final updatedPage = page.copyWith(
@@ -290,28 +296,24 @@ class _CropPerspectiveScreenState extends ConsumerState<CropPerspectiveScreen> {
           style: const TextStyle(color: Colors.white),
         ),
         actions: [
-          Semantics(
-            label: 'Auto Detect',
-            button: true,
-            child: TextButton.icon(
-              onPressed: _isDetecting || _isApplying ? null : _autoDetectQuad,
-              icon: _isDetecting
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Color(0xFF2DD4BF),
-                      ),
-                    )
-                  : const Icon(
-                      Icons.auto_fix_high_outlined,
+          TextButton.icon(
+            onPressed: _isDetecting || _isApplying ? null : _autoDetectQuad,
+            icon: _isDetecting
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
                       color: Color(0xFF2DD4BF),
                     ),
-              label: const Text(
-                'Auto Detect',
-                style: TextStyle(color: Color(0xFF2DD4BF)),
-              ),
+                  )
+                : const Icon(
+                    Icons.auto_fix_high_outlined,
+                    color: Color(0xFF2DD4BF),
+                  ),
+            label: const Text(
+              'Auto Detect',
+              style: TextStyle(color: Color(0xFF2DD4BF)),
             ),
           ),
         ],
@@ -326,26 +328,23 @@ class _CropPerspectiveScreenState extends ConsumerState<CropPerspectiveScreen> {
           ),
           child: Row(
             children: [
-              Semantics(
-                label: 'Full Frame',
-                button: true,
-                child: OutlinedButton(
-                  onPressed: _isApplying ? null : _resetFullFrame,
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: Colors.white,
-                    side: const BorderSide(color: Colors.white24),
-                    minimumSize: const Size(
-                      ScanItTokens.minTouchTarget,
-                      ScanItTokens.minTouchTarget,
-                    ),
+              OutlinedButton(
+                onPressed: _isApplying ? null : _resetFullFrame,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.white,
+                  side: const BorderSide(color: Colors.white24),
+                  minimumSize: const Size(
+                    ScanItTokens.minTouchTarget,
+                    ScanItTokens.minTouchTarget,
                   ),
-                  child: const Text('Full Frame'),
                 ),
+                child: const Text('Full Frame'),
               ),
               const SizedBox(width: ScanItTokens.spaceSm),
               Semantics(
                 label: 'Rotate 90 degrees',
                 button: true,
+                excludeSemantics: true,
                 child: OutlinedButton.icon(
                   onPressed: _isApplying ? null : _rotate90,
                   style: OutlinedButton.styleFrom(
@@ -361,33 +360,29 @@ class _CropPerspectiveScreenState extends ConsumerState<CropPerspectiveScreen> {
                 ),
               ),
               const Spacer(),
-              Semantics(
-                label: 'Apply Crop',
-                button: true,
-                child: FilledButton.icon(
-                  onPressed: _isLoading || _isApplying || _page == null
-                      ? null
-                      : _applyCrop,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xFF2DD4BF),
-                    foregroundColor: const Color(0xFF042F2E),
-                    minimumSize: const Size(
-                      ScanItTokens.minTouchTarget,
-                      ScanItTokens.minTouchTarget,
-                    ),
+              FilledButton.icon(
+                onPressed: _isLoading || _isApplying || _page == null
+                    ? null
+                    : _applyCrop,
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF2DD4BF),
+                  foregroundColor: const Color(0xFF042F2E),
+                  minimumSize: const Size(
+                    ScanItTokens.minTouchTarget,
+                    ScanItTokens.minTouchTarget,
                   ),
-                  icon: _isApplying
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Color(0xFF042F2E),
-                          ),
-                        )
-                      : const Icon(Icons.check),
-                  label: const Text('Apply Crop'),
                 ),
+                icon: _isApplying
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Color(0xFF042F2E),
+                        ),
+                      )
+                    : const Icon(Icons.check),
+                label: const Text('Apply Crop'),
               ),
             ],
           ),

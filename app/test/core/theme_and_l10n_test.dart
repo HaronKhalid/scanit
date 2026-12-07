@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scanit/app.dart';
 import 'package:scanit/core/models/models.dart';
+import 'package:scanit/core/routing/app_router.dart';
 import 'package:scanit/core/storage/settings_repository.dart';
 import 'package:scanit/core/theme/scanit_theme.dart';
 import 'package:scanit/core/theme/scanit_tokens.dart';
@@ -36,7 +37,16 @@ void main() {
   group('Localization, RTL & AdaptiveScaffold', () {
     testWidgets('renders English LTR and Urdu RTL cleanly', (tester) async {
       SharedPreferences.setMockInitialValues({});
-      await tester.pumpWidget(const ProviderScope(child: ScanItApp()));
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            routeRegistryProvider.overrideWithValue(
+              const RouteBuilderRegistry(),
+            ),
+          ],
+          child: const ScanItApp(),
+        ),
+      );
       await tester.pumpAndSettle();
 
       expect(find.text('ScanIt'), findsOneWidget);

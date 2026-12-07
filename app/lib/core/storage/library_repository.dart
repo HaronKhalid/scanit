@@ -130,6 +130,16 @@ class LibraryRepository {
     return rows.map(_documentFromRow).toList(growable: false);
   }
 
+  Future<void> updateDocument(ScanDocument document) async {
+    final db = await _dbHelper.database;
+    await db.update(
+      'documents',
+      _documentToRow(document),
+      where: 'id = ?',
+      whereArgs: [document.id],
+    );
+  }
+
   Future<void> renameDocument(String documentId, String newTitle) async {
     final db = await _dbHelper.database;
     await db.update(
@@ -210,7 +220,34 @@ class LibraryRepository {
 
   Future<void> deletePage(String documentId, String pageId) async {
     final db = await _dbHelper.database;
+    final pathsToDelete = <String>[];
     await db.transaction((txn) async {
+      final rows = await txn.query(
+        'pages',
+        columns: [
+          'original_rel_path',
+          'processed_rel_path',
+          'thumbnail_rel_path',
+          'ocr_json_rel_path',
+        ],
+        where: 'id = ? AND document_id = ?',
+        whereArgs: [pageId, documentId],
+        limit: 1,
+      );
+      if (rows.isNotEmpty) {
+        final row = rows.first;
+        for (final col in const [
+          'original_rel_path',
+          'processed_rel_path',
+          'thumbnail_rel_path',
+          'ocr_json_rel_path',
+        ]) {
+          final relPath = row[col] as String?;
+          if (relPath != null && relPath.trim().isNotEmpty) {
+            pathsToDelete.add(relPath);
+          }
+        }
+      }
       await txn.delete(
         'pages',
         where: 'id = ? AND document_id = ?',
@@ -233,6 +270,9 @@ class LibraryRepository {
       }
       await _syncDocumentCachesTxn(txn, documentId);
     });
+    for (final relPath in pathsToDelete) {
+      await _vault.deleteRelativeFile(relPath);
+    }
   }
 
   // --- Signatures ---

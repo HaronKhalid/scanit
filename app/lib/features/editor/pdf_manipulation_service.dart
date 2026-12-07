@@ -4,7 +4,6 @@ import 'dart:isolate';
 import 'dart:math' as math;
 
 import 'package:arabic_reshaper/arabic_reshaper.dart';
-import 'package:bidi/bidi.dart' as bidi;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -122,7 +121,11 @@ class PdfManipulationService {
 
   /// Merges [pdfPaths] in order and writes the combined PDF atomically to
   /// [outputPath].
-  Future<File> mergePdfs(List<String> pdfPaths, String outputPath) async {
+  Future<File> mergePdfs(
+    List<String> pdfPaths,
+    String outputPath, {
+    bool useIsolate = true,
+  }) async {
     if (pdfPaths.isEmpty) {
       throw ArgumentError.value(
         pdfPaths,
@@ -134,9 +137,10 @@ class PdfManipulationService {
     for (final path in pdfPaths) {
       bytesList.add(await File(path).readAsBytes());
     }
-    final merged = await Isolate.run(
-      () => _mergeInIsolate(_MergePayload(pdfBytesList: bytesList)),
-    );
+    final payload = _MergePayload(pdfBytesList: bytesList);
+    final merged = useIsolate
+        ? await Isolate.run(() => _mergeInIsolate(payload))
+        : _mergeInIsolate(payload);
     return _writeFileAtomic(outputPath, merged);
   }
 
@@ -149,8 +153,9 @@ class PdfManipulationService {
   Future<List<File>> splitPdf(
     String pdfPath,
     List<List<int>> pageRanges,
-    String outputDir,
-  ) async {
+    String outputDir, {
+    bool useIsolate = true,
+  }) async {
     if (pageRanges.isEmpty) {
       throw ArgumentError.value(
         pageRanges,
@@ -159,11 +164,10 @@ class PdfManipulationService {
       );
     }
     final pdfBytes = await File(pdfPath).readAsBytes();
-    final splitParts = await Isolate.run(
-      () => _splitInIsolate(
-        _SplitPayload(pdfBytes: pdfBytes, pageRanges: pageRanges),
-      ),
-    );
+    final payload = _SplitPayload(pdfBytes: pdfBytes, pageRanges: pageRanges);
+    final splitParts = useIsolate
+        ? await Isolate.run(() => _splitInIsolate(payload))
+        : _splitInIsolate(payload);
     final dir = Directory(outputDir);
     if (!dir.existsSync()) {
       await dir.create(recursive: true);
@@ -183,8 +187,9 @@ class PdfManipulationService {
   Future<File> reorderAndRotatePages(
     String pdfPath,
     List<PageTransform> transforms,
-    String outputPath,
-  ) async {
+    String outputPath, {
+    bool useIsolate = true,
+  }) async {
     if (transforms.isEmpty) {
       throw ArgumentError.value(
         transforms,
@@ -193,11 +198,13 @@ class PdfManipulationService {
       );
     }
     final pdfBytes = await File(pdfPath).readAsBytes();
-    final updated = await Isolate.run(
-      () => _reorderAndRotateInIsolate(
-        _ReorderRotatePayload(pdfBytes: pdfBytes, transforms: transforms),
-      ),
+    final payload = _ReorderRotatePayload(
+      pdfBytes: pdfBytes,
+      transforms: transforms,
     );
+    final updated = useIsolate
+        ? await Isolate.run(() => _reorderAndRotateInIsolate(payload))
+        : _reorderAndRotateInIsolate(payload);
     return _writeFileAtomic(outputPath, updated);
   }
 
@@ -205,9 +212,9 @@ class PdfManipulationService {
   /// writes the resulting PDF atomically to [outputPath].
   ///
   /// Visible Urdu text (and RTL [TextAnnotation] / Urdu [WatermarkConfig]) uses
-  /// `PdfEmbeddedFont.parse` (`urduFontBytes`) + `bidi.logicalToVisual` +
-  /// `ArabicReshaper` wrapped in `/Span << /ActualText ... >>` so both glyph
-  /// shaping and logical copy/search extraction work cleanly.
+  /// `PdfEmbeddedFont.parse` (`urduFontBytes`) + `ArabicReshaper` + BiDi run
+  /// ordering wrapped in `/Span << /ActualText ... >>` so both glyph shaping and
+  /// logical copy/search extraction work cleanly.
   Future<File> applyAnnotationsAndWatermark(
     String pdfPath,
     Map<int, List<PageAnnotation>> annotations,
@@ -216,20 +223,22 @@ class PdfManipulationService {
     String outputPath, {
     Uint8List? latinFontBytes,
     Uint8List? urduFontBytes,
+    bool useIsolate = true,
   }) async {
     final pdfBytes = await File(pdfPath).readAsBytes();
-    final updated = await Isolate.run(
-      () => _applyAnnotationsAndWatermarkInIsolate(
-        _AnnotatePayload(
-          pdfBytes: pdfBytes,
-          annotations: annotations,
-          watermark: watermark,
-          signaturePngs: signaturePngs,
-          latinFontBytes: latinFontBytes,
-          urduFontBytes: urduFontBytes,
-        ),
-      ),
+    final payload = _AnnotatePayload(
+      pdfBytes: pdfBytes,
+      annotations: annotations,
+      watermark: watermark,
+      signaturePngs: signaturePngs,
+      latinFontBytes: latinFontBytes,
+      urduFontBytes: urduFontBytes,
     );
+    final updated = useIsolate
+        ? await Isolate.run(
+            () => _applyAnnotationsAndWatermarkInIsolate(payload),
+          )
+        : _applyAnnotationsAndWatermarkInIsolate(payload);
     return _writeFileAtomic(outputPath, updated);
   }
 
@@ -248,13 +257,143 @@ class PdfManipulationService {
   }
 
   /// Shapes logical Arabic/Urdu text into visual glyph presentation order for
-  /// visible PDF rendering.
+  /// visible PDF rendering without passing presentation forms (`U+FB50..U+FEFF`,
+  /// such as Lam-Alef `U+FEFB`) into `package:bidi`.
   static String shapeVisibleUrdu(String logicalText) {
-    if (!containsArabicOrUrdu(logicalText)) return logicalText;
-    final reshaped = ArabicReshaper.instance.reshape(logicalText);
-    final visualCodes = bidi.logicalToVisual(reshaped);
-    return String.fromCharCodes(visualCodes);
+    if (logicalText.isEmpty || !containsArabicOrUrdu(logicalText)) {
+      return logicalText;
+    }
+    final lines = logicalText.split('\n');
+    final formattedLines = <String>[
+      for (final line in lines) _shapeVisibleLine(line),
+    ];
+    return formattedLines.join('\n');
   }
+
+  static String _shapeVisibleLine(String line) {
+    if (line.isEmpty || !containsArabicOrUrdu(line)) return line;
+
+    final rawRuns = <_BidiSegment>[];
+    _SegmentDir? currentDir;
+    final buf = StringBuffer();
+
+    void flush() {
+      if (currentDir == null) return;
+      rawRuns.add(_BidiSegment(currentDir!, buf.toString()));
+      buf.clear();
+      currentDir = null;
+    }
+
+    for (final rune in line.runes) {
+      final dir = _classifyRune(rune);
+      if (currentDir != null && dir != currentDir) {
+        flush();
+      }
+      currentDir = dir;
+      buf.writeCharCode(rune);
+    }
+    flush();
+
+    if (rawRuns.isEmpty) return line;
+
+    // Determine paragraph base direction from first strong directional run.
+    var baseRtl = true;
+    for (final run in rawRuns) {
+      if (run.dir == _SegmentDir.rtl) {
+        baseRtl = true;
+        break;
+      }
+      if (run.dir == _SegmentDir.ltr) {
+        baseRtl = false;
+        break;
+      }
+    }
+
+    // Merge neutral runs sitting between two same-direction runs so multi-word
+    // RTL phrases and multi-word LTR phrases stay cohesive.
+    final merged = <_BidiSegment>[];
+    for (var i = 0; i < rawRuns.length; i++) {
+      final curr = rawRuns[i];
+      if (curr.dir == _SegmentDir.neutral &&
+          merged.isNotEmpty &&
+          i + 1 < rawRuns.length &&
+          merged.last.dir == rawRuns[i + 1].dir &&
+          merged.last.dir != _SegmentDir.neutral) {
+        final prev = merged.removeLast();
+        final next = rawRuns[++i];
+        merged.add(
+          _BidiSegment(prev.dir, '${prev.text}${curr.text}${next.text}'),
+        );
+      } else {
+        merged.add(curr);
+      }
+    }
+
+    final ordered = baseRtl ? merged.reversed.toList() : merged;
+    final out = StringBuffer();
+    for (final seg in ordered) {
+      if (seg.dir == _SegmentDir.rtl) {
+        final reshaped = ArabicReshaper.instance.reshape(seg.text);
+        final mirrored = _reverseAndMirrorRunes(reshaped);
+        out.write(mirrored);
+      } else if (baseRtl && seg.dir == _SegmentDir.neutral) {
+        out.write(_reverseAndMirrorRunes(seg.text));
+      } else {
+        out.write(seg.text);
+      }
+    }
+    return out.toString();
+  }
+
+  static _SegmentDir _classifyRune(int rune) {
+    if (_isRtlLetterRune(rune)) return _SegmentDir.rtl;
+    if (_isLtrOrDigitRune(rune)) return _SegmentDir.ltr;
+    return _SegmentDir.neutral;
+  }
+
+  static bool _isRtlLetterRune(int rune) =>
+      (rune >= 0x0600 && rune <= 0x065F) ||
+      (rune >= 0x066E && rune <= 0x06EF) ||
+      (rune >= 0x06FA && rune <= 0x06FF) ||
+      (rune >= 0x0750 && rune <= 0x077F) ||
+      (rune >= 0x08A0 && rune <= 0x08FF) ||
+      (rune >= 0xFB50 && rune <= 0xFDFF) ||
+      (rune >= 0xFE70 && rune <= 0xFEFF);
+
+  static bool _isLtrOrDigitRune(int rune) =>
+      (rune >= 0x0030 && rune <= 0x0039) ||
+      (rune >= 0x0041 && rune <= 0x005A) ||
+      (rune >= 0x0061 && rune <= 0x007A) ||
+      (rune >= 0x00C0 && rune <= 0x02AF) ||
+      (rune >= 0x0660 && rune <= 0x0669) ||
+      (rune >= 0x06F0 && rune <= 0x06F9);
+
+  static String _reverseAndMirrorRunes(String text) {
+    final runes = text.runes.toList(growable: false);
+    final out = StringBuffer();
+    for (var i = runes.length - 1; i >= 0; i--) {
+      final r = runes[i];
+      out.writeCharCode(switch (r) {
+        0x0028 => 0x0029, // ( -> )
+        0x0029 => 0x0028, // ) -> (
+        0x005B => 0x005D, // [ -> ]
+        0x005D => 0x005B, // ] -> [
+        0x007B => 0x007D, // { -> }
+        0x007D => 0x007B, // } -> {
+        _ => r,
+      });
+    }
+    return out.toString();
+  }
+}
+
+enum _SegmentDir { rtl, ltr, neutral }
+
+class _BidiSegment {
+  const _BidiSegment(this.dir, this.text);
+
+  final _SegmentDir dir;
+  final String text;
 }
 
 Uint8List _mergeInIsolate(_MergePayload payload) {
@@ -790,17 +929,39 @@ void _appendPageContentStream(
   updater.markChanged(dict);
 }
 
+int _pdfManipTmpSeq = 0;
+
 Future<File> _writeFileAtomic(String outputPath, Uint8List bytes) async {
   final target = File(outputPath);
   await target.parent.create(recursive: true);
   final tmp = File(
-    '${target.path}.tmp.${DateTime.now().microsecondsSinceEpoch}',
+    '${target.path}.tmp.$pid.${_pdfManipTmpSeq++}.${DateTime.now().microsecondsSinceEpoch}',
   );
-  await tmp.writeAsBytes(bytes, flush: true);
-  if (target.existsSync()) {
-    await target.delete();
+  try {
+    await tmp.writeAsBytes(bytes, flush: true);
+    const maxAttempts = 8;
+    for (var attempt = 1; ; attempt++) {
+      try {
+        if (target.existsSync()) {
+          await target.delete();
+        }
+        return await tmp.rename(target.path);
+      } on FileSystemException catch (e) {
+        final code = e.osError?.errorCode;
+        if ((code != 5 && code != 32) || attempt >= maxAttempts) {
+          rethrow;
+        }
+        await Future<void>.delayed(Duration(milliseconds: 5 * attempt));
+      }
+    }
+  } catch (_) {
+    if (tmp.existsSync()) {
+      try {
+        await tmp.delete();
+      } catch (_) {}
+    }
+    rethrow;
   }
-  return tmp.rename(target.path);
 }
 
 final pdfManipulationServiceProvider = Provider<PdfManipulationService>(

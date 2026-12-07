@@ -40,18 +40,23 @@ final settingsRepositoryProvider = Provider<SettingsRepository>(
 );
 
 class AppSettingsNotifier extends Notifier<AppSettings> {
+  bool _hasLocalUpdate = false;
+
   @override
   AppSettings build() {
+    _hasLocalUpdate = false;
     unawaited(_hydrate());
     return const AppSettings();
   }
 
   Future<void> _hydrate() async {
     final loaded = await ref.read(settingsRepositoryProvider).load();
+    if (!ref.mounted || _hasLocalUpdate) return;
     state = loaded;
   }
 
   Future<void> update(AppSettings next) async {
+    _hasLocalUpdate = true;
     state = next;
     await ref.read(settingsRepositoryProvider).save(next);
   }

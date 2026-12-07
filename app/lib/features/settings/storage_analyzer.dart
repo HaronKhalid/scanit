@@ -26,14 +26,19 @@ class StorageAnalyzerNotifier extends AsyncNotifier<VaultUsageBreakdown> {
   }
 
   Future<void> refresh() async {
+    if (!ref.mounted) return;
     final usage = await ref.read(vaultStorageProvider).computeUsage();
+    if (!ref.mounted) return;
     state = AsyncData(usage);
   }
 
   Future<int> clearTempCache() async {
+    if (!ref.mounted) return 0;
     final vault = ref.read(vaultStorageProvider);
     final reclaimed = await vault.clearTempCache();
+    if (!ref.mounted) return reclaimed;
     final updated = await vault.computeUsage();
+    if (!ref.mounted) return reclaimed;
     state = AsyncData(updated);
     return reclaimed;
   }

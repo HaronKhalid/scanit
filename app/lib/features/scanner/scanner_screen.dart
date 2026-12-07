@@ -21,6 +21,7 @@ import 'document_importer.dart';
 class ScannerScreen extends ConsumerStatefulWidget {
   const ScannerScreen({
     super.key,
+    this.targetDocumentId,
     this.controllerOverride,
     this.importerOverride,
     this.initialQuality,
@@ -28,6 +29,7 @@ class ScannerScreen extends ConsumerStatefulWidget {
     this.onScanComplete,
   });
 
+  final String? targetDocumentId;
   final CameraLifecycleController? controllerOverride;
   final DocumentImporter? importerOverride;
   final ScanQuality? initialQuality;
@@ -179,6 +181,26 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
     try {
       final DocumentImporter importer =
           widget.importerOverride ?? ref.read(documentImporterProvider);
+      final targetId = widget.targetDocumentId;
+      if (targetId != null) {
+        final library = ref.read(libraryRepositoryProvider);
+        final existingPages = await library.getPagesForDocument(targetId);
+        final existingIds = existingPages.map((p) => p.id).toSet();
+        final updatedDoc = await importer.appendPagesToDocument(
+          targetId,
+          _batchPages,
+          quality: _selectedQuality,
+        );
+        if (!mounted || updatedDoc == null) return;
+        final allPages = await library.getPagesForDocument(updatedDoc.id);
+        final newPages = allPages
+            .where((p) => !existingIds.contains(p.id))
+            .toList(growable: false);
+        if (!mounted) return;
+        await _finishAppendedPages(updatedDoc, newPages);
+        return;
+      }
+
       final doc = await importer.importCapturedBatch(
         _batchPages,
         quality: _selectedQuality,
@@ -193,6 +215,25 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
       if (mounted) {
         setState(() => _isSaving = false);
       }
+    }
+  }
+
+  Future<void> _finishAppendedPages(
+    ScanDocument updatedDoc,
+    List<ScanPage> newPages,
+  ) async {
+    await _cameraController.disposeCamera(
+      reason: CameraReleaseReason.routeExit,
+    );
+    if (!mounted) return;
+    if (widget.onScanComplete != null) {
+      widget.onScanComplete!(updatedDoc, newPages);
+      return;
+    }
+    if (context.canPop()) {
+      context.pop(updatedDoc);
+    } else {
+      context.go(ScanItRoutes.editorPath(updatedDoc.id));
     }
   }
 

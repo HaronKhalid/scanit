@@ -409,6 +409,8 @@ class _AnnotationOverlayState extends State<AnnotationOverlay> {
 
         return Semantics(
           label: 'Page annotations canvas',
+          container: true,
+          explicitChildNodes: true,
           child: Stack(
             clipBehavior: Clip.none,
             children: [
@@ -660,17 +662,27 @@ class _DeleteBadge extends StatelessWidget {
     return Semantics(
       label: label,
       button: true,
-      child: Material(
-        color: tokens.statusDanger,
-        shape: const CircleBorder(),
-        elevation: 2,
-        child: InkWell(
-          onTap: onTap,
-          customBorder: const CircleBorder(),
-          child: SizedBox(
-            width: 32,
-            height: 32,
-            child: Icon(Icons.close, size: 18, color: tokens.onStatusDanger),
+      child: InkResponse(
+        onTap: onTap,
+        radius: 24,
+        child: SizedBox(
+          width: ScanItTokens.minTouchTarget,
+          height: ScanItTokens.minTouchTarget,
+          child: Center(
+            child: Material(
+              color: tokens.statusDanger,
+              shape: const CircleBorder(),
+              elevation: 2,
+              child: SizedBox(
+                width: 28,
+                height: 28,
+                child: Icon(
+                  Icons.close,
+                  size: 16,
+                  color: tokens.onStatusDanger,
+                ),
+              ),
+            ),
           ),
         ),
       ),

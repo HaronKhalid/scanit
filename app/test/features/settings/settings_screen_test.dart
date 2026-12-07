@@ -14,21 +14,37 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 Future<void> _pumpAsyncIo(
   WidgetTester tester, {
-  int steps = 12,
+  int steps = 150,
   bool waitForSpinner = false,
+  Finder? waitForFinder,
 }) async {
   for (var i = 0; i < steps; i++) {
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 20)),
     );
     await tester.pump(const Duration(milliseconds: 30));
-    if (waitForSpinner &&
-        i >= 2 &&
-        find.byType(CircularProgressIndicator).evaluate().isEmpty) {
+    final spinnerGone =
+        !waitForSpinner ||
+        find.byType(CircularProgressIndicator).evaluate().isEmpty;
+    final finderReady =
+        waitForFinder == null || waitForFinder.evaluate().isNotEmpty;
+    if (i >= 1 && spinnerGone && finderReady) {
       break;
     }
   }
   await tester.pump(const Duration(milliseconds: 200));
+}
+
+Future<void> _deleteDirSafely(Directory dir) async {
+  if (!dir.existsSync()) return;
+  for (var attempt = 0; attempt < 5; attempt++) {
+    try {
+      await dir.delete(recursive: true);
+      return;
+    } on PathAccessException {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+  }
 }
 
 void main() {
@@ -42,9 +58,7 @@ void main() {
   });
 
   tearDown(() async {
-    if (tempDir.existsSync()) {
-      await tempDir.delete(recursive: true);
-    }
+    await _deleteDirSafely(tempDir);
   });
 
   Widget buildHarness() {
@@ -71,7 +85,11 @@ void main() {
     'updates theme, Urdu RTL language, quality/OCR defaults, and persists settings',
     (tester) async {
       await tester.pumpWidget(buildHarness());
-      await _pumpAsyncIo(tester, waitForSpinner: true);
+      await _pumpAsyncIo(
+        tester,
+        waitForSpinner: true,
+        waitForFinder: find.text('Dark'),
+      );
 
       // Offline badge banner
       expect(
@@ -89,7 +107,9 @@ void main() {
       expect(container.read(appSettingsProvider).themeMode, AppThemeMode.dark);
 
       // Change Default Scan Quality -> Medium (1800px)
-      await tester.tap(find.text('High (2480px)'));
+      final qualityDropdown = find.text('High (2480px)');
+      await tester.scrollUntilVisible(qualityDropdown, 200);
+      await tester.tap(qualityDropdown);
       await tester.pump(const Duration(milliseconds: 300));
       await tester.tap(find.text('Medium (1800px)').last);
       await _pumpAsyncIo(tester);
@@ -99,7 +119,9 @@ void main() {
       );
 
       // Change Default OCR Language -> English + Urdu
-      await tester.tap(find.text('English').last);
+      final ocrDropdown = find.text('English').last;
+      await tester.scrollUntilVisible(ocrDropdown, 200);
+      await tester.tap(ocrDropdown);
       await tester.pump(const Duration(milliseconds: 300));
       await tester.tap(find.text('English + Urdu').last);
       await _pumpAsyncIo(tester);
@@ -108,17 +130,25 @@ void main() {
         OcrLanguage.engUrd,
       );
 
-      // Toggle switches
-      await tester.tap(find.text('Auto Edge Detection'));
+      // Toggle switches (scroll into view on 800x600 test viewport)
+      final autoEdge = find.text('Auto Edge Detection');
+      await tester.scrollUntilVisible(autoEdge, 200);
+      await tester.tap(autoEdge);
       await _pumpAsyncIo(tester);
-      await tester.tap(find.text('Save Copies to Gallery'));
+
+      final autoSave = find.text('Save Copies to Gallery');
+      await tester.scrollUntilVisible(autoSave, 200);
+      await tester.tap(autoSave);
       await _pumpAsyncIo(tester);
+
       expect(container.read(appSettingsProvider).autoEdgeDetect, isFalse);
       expect(container.read(appSettingsProvider).autoSaveToGallery, isTrue);
 
-      // Switch App Language -> Urdu (RTL)
-      await tester.tap(find.text('اردو (Urdu)'));
-      await _pumpAsyncIo(tester);
+      // Scroll back up and switch App Language -> Urdu (RTL)
+      final urduOption = find.text('اردو (Urdu)');
+      await tester.scrollUntilVisible(urduOption, -200);
+      await tester.tap(urduOption);
+      await _pumpAsyncIo(tester, waitForFinder: find.text('ترتیبات'));
 
       expect(container.read(appSettingsProvider).localeCode, 'ur');
       expect(find.text('ترتیبات'), findsOneWidget);
@@ -161,13 +191,29 @@ void main() {
     await tester.pumpWidget(buildHarness());
     await _pumpAsyncIo(tester, waitForSpinner: true);
 
+    await tester.scrollUntilVisible(find.text('Storage Management'), 200);
+    await _pumpAsyncIo(
+      tester,
+      waitForSpinner: true,
+      waitForFinder: find.text('Clear Temporary Cache (4.0 KB)'),
+    );
+
     expect(find.text('Storage Management'), findsOneWidget);
     expect(find.text('7.0 KB'), findsOneWidget);
     expect(find.text('Clear Temporary Cache (4.0 KB)'), findsOneWidget);
 
-    await tester.drag(find.byType(ListView), const Offset(0, -300));
-    await tester.pump(const Duration(milliseconds: 200));
-    await tester.tap(find.text('Clear Temporary Cache (4.0 KB)'));
+    final clearCacheButton = find.ancestor(
+      of: find.text('Clear Temporary Cache (4.0 KB)'),
+      matching: find.byWidgetPredicate((w) => w is OutlinedButton),
+    );
+    await tester.scrollUntilVisible(
+      clearCacheButton,
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(clearCacheButton);
+    await tester.pump(const Duration(milliseconds: 150));
+    await tester.tap(clearCacheButton);
     await tester.pump(const Duration(milliseconds: 300));
 
     // Confirmation dialog
@@ -175,10 +221,14 @@ void main() {
     await tester.tap(
       find.descendant(
         of: find.byType(AlertDialog),
-        matching: find.text('Clear Temporary Cache'),
+        matching: find.widgetWithText(FilledButton, 'Clear Temporary Cache'),
       ),
     );
-    await _pumpAsyncIo(tester);
+    await _pumpAsyncIo(
+      tester,
+      waitForSpinner: true,
+      waitForFinder: find.text('Clear Temporary Cache (0 B)'),
+    );
 
     // Temp cleared, originals preserved, snackbar displayed
     expect(find.text('Clear Temporary Cache (0 B)'), findsOneWidget);

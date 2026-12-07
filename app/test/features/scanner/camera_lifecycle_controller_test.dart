@@ -130,10 +130,23 @@ void main() {
 
         expect(controller.state, CameraLifecycleState.paused);
         expect(controller.hasActiveSession, isFalse);
+        expect(backend.createdSessions.single.stopStreamCount, 1);
         expect(backend.createdSessions.single.disposeCount, 1);
 
         controller.dispose();
       }
+
+      // Direct dispose() while active must also stop image stream and dispose session.
+      final activeBackend = FakeCameraBackend();
+      final activeController = CameraLifecycleController(
+        backend: activeBackend,
+      );
+      await activeController.initialize();
+      expect(activeController.state, CameraLifecycleState.active);
+      activeController.dispose();
+      await Future<void>.delayed(Duration.zero);
+      expect(activeBackend.createdSessions.single.stopStreamCount, 1);
+      expect(activeBackend.createdSessions.single.disposeCount, 1);
     });
 
     testWidgets('90s inactivity watchdog releases camera and resumes cleanly', (

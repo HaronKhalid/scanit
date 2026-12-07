@@ -8,7 +8,9 @@ import 'package:path/path.dart' as p;
 import 'package:pdf_document/pdf_document.dart' as pdoc;
 import 'package:pdf_graphics/pdf_graphics.dart' as pg;
 import 'package:scanit/core/models/models.dart';
+import 'package:scanit/features/editor/pdf_manipulation_service.dart';
 import 'package:scanit/features/export/pdf_export_service.dart';
+import 'package:scanit/features/reader/pdf_search_service.dart';
 
 Uint8List _makeSyntheticJpeg({int width = 200, int height = 280}) {
   final img = im.Image(width: width, height: height);
@@ -202,6 +204,229 @@ void main() {
         expect(extracted.text, contains('2026'));
         expect(extracted.text, contains('سلام'));
         expect(extracted.text, contains('پاکستان'));
+      },
+    );
+
+    test(
+      'shapeVisibleUrdu handles Lam-Alef ligatures without RangeError',
+      () async {
+        expect(() => PdfExportService.shapeVisibleUrdu('لا'), returnsNormally);
+        expect(
+          () => PdfExportService.shapeVisibleUrdu('لاہور'),
+          returnsNormally,
+        );
+        expect(
+          () => PdfExportService.shapeVisibleUrdu('لاہور گھر ٹماٹر'),
+          returnsNormally,
+        );
+        expect(
+          () => PdfExportService.shapeVisibleUrdu('پاکستان 2026'),
+          returnsNormally,
+        );
+        expect(
+          PdfExportService.shapeVisibleUrdu('Hello لاہور 123'),
+          contains('Hello'),
+        );
+
+        final now = DateTime.fromMillisecondsSinceEpoch(1700000000000);
+        final doc = ScanDocument(
+          id: 'doc-la',
+          title: 'Lahore Document',
+          sourceType: DocumentSourceType.scan,
+          pageCount: 1,
+          byteSize: 512,
+          createdAt: now,
+          updatedAt: now,
+        );
+        final page = ScanPage(
+          id: 'p-la',
+          documentId: 'doc-la',
+          pageIndex: 0,
+          originalRelPath: 'o.jpg',
+          processedRelPath: 'p.jpg',
+          thumbnailRelPath: 't.jpg',
+          width: 200,
+          height: 280,
+          annotationsJson: PageAnnotation.listToJsonString(const [
+            TextAnnotation(
+              id: 't-la',
+              text: 'لاہور گھر ٹماٹر',
+              x: 0.2,
+              y: 0.3,
+              colorHex: 0xFF0F172A,
+              isRtl: true,
+            ),
+          ]),
+        );
+
+        final bytes = await service.exportToBytes(
+          document: doc,
+          pages: [page],
+          fonts: fonts,
+          pageImages: {'p-la': _makeSyntheticJpeg()},
+          options: const PdfExportOptions(
+            searchableOcr: false,
+            watermark: WatermarkConfig(
+              enabled: true,
+              text: 'لاہور',
+              opacity: 0.25,
+            ),
+          ),
+        );
+        expect(ascii.decode(bytes.sublist(0, 5)), '%PDF-');
+      },
+    );
+
+    test(
+      'preserves Extended Arabic-Indic digits ۱۲۳ in searchable PDF search',
+      () async {
+        final now = DateTime.fromMillisecondsSinceEpoch(1700000000000);
+        final doc = ScanDocument(
+          id: 'doc-digits',
+          title: 'Urdu Digits',
+          sourceType: DocumentSourceType.scan,
+          pageCount: 1,
+          byteSize: 512,
+          createdAt: now,
+          updatedAt: now,
+        );
+        const page = ScanPage(
+          id: 'p1',
+          documentId: 'doc-digits',
+          pageIndex: 0,
+          originalRelPath: 'o.jpg',
+          processedRelPath: 'p.jpg',
+          thumbnailRelPath: 't.jpg',
+          width: 200,
+          height: 280,
+        );
+        const ocr = OcrPageResult(
+          language: OcrLanguage.urd,
+          fullText: 'صفحہ ۱۲۳',
+          words: [
+            OcrWordBox(
+              text: 'صفحہ',
+              left: 0.55,
+              top: 0.2,
+              right: 0.75,
+              bottom: 0.26,
+              confidence: 95,
+              isRtl: true,
+            ),
+            OcrWordBox(
+              text: '۱۲۳',
+              left: 0.35,
+              top: 0.2,
+              right: 0.50,
+              bottom: 0.26,
+              confidence: 95,
+              isRtl: true,
+            ),
+          ],
+          durationMs: 80,
+        );
+
+        final bytes = await service.exportToBytes(
+          document: doc,
+          pages: [page],
+          fonts: fonts,
+          ocrResults: {'p1': ocr},
+          pageImages: {'p1': _makeSyntheticJpeg()},
+        );
+
+        final reopened = pdoc.PdfDocument.open(bytes);
+        final searchMatches = const PdfSearchService().searchPdfDocument(
+          reopened,
+          '۱۲۳',
+        );
+        expect(searchMatches, isNotEmpty);
+        expect(searchMatches.first.matchedText, '۱۲۳');
+      },
+    );
+
+    test(
+      'injectOcrLayerToPdfBytes maps coordinates accurately on rotated PDFs',
+      () async {
+        final tempDir = await Directory.systemTemp.createTemp('pdf_rot_ocr_');
+        try {
+          final now = DateTime.fromMillisecondsSinceEpoch(1700000000000);
+          final doc = ScanDocument(
+            id: 'doc-rot',
+            title: 'Rotated',
+            sourceType: DocumentSourceType.scan,
+            pageCount: 1,
+            byteSize: 512,
+            createdAt: now,
+            updatedAt: now,
+          );
+          const page = ScanPage(
+            id: 'p1',
+            documentId: 'doc-rot',
+            pageIndex: 0,
+            originalRelPath: 'o.jpg',
+            processedRelPath: 'p.jpg',
+            thumbnailRelPath: 't.jpg',
+            width: 200,
+            height: 280,
+          );
+          final basePdf = await service.exportToBytes(
+            document: doc,
+            pages: [page],
+            fonts: fonts,
+            pageImages: {'p1': _makeSyntheticJpeg()},
+            options: const PdfExportOptions(searchableOcr: false),
+          );
+
+          final srcPath = p.join(tempDir.path, 'base.pdf');
+          final rotPath = p.join(tempDir.path, 'rot90.pdf');
+          await File(srcPath).writeAsBytes(basePdf);
+
+          const manip = PdfManipulationService();
+          await manip.reorderAndRotatePages(srcPath, const [
+            PageTransform(pageIndex: 0, quarterTurns: 1),
+          ], rotPath);
+          final rotatedBytes = await File(rotPath).readAsBytes();
+
+          const targetBox = OcrWordBox(
+            text: 'RotatedWord',
+            left: 0.2,
+            top: 0.15,
+            right: 0.55,
+            bottom: 0.23,
+            confidence: 97,
+          );
+
+          final injected = await service.injectOcrLayerToPdfBytes(
+            sourcePdfBytes: rotatedBytes,
+            ocrByPageIndex: {
+              0: const OcrPageResult(
+                language: OcrLanguage.eng,
+                fullText: 'RotatedWord',
+                words: [targetBox],
+                durationMs: 40,
+              ),
+            },
+            fonts: fonts,
+          );
+
+          final reopened = pdoc.PdfDocument.open(injected);
+          expect(reopened.page(0).rotation, 90);
+          final matches = const PdfSearchService().searchPdfDocument(
+            reopened,
+            'RotatedWord',
+          );
+          expect(matches, hasLength(1));
+          expect(matches.first.boxes, isNotEmpty);
+          final hit = matches.first.boxes.first;
+          expect(hit.left, closeTo(targetBox.left, 0.05));
+          expect(hit.top, closeTo(targetBox.top, 0.05));
+          expect(hit.right, closeTo(targetBox.right, 0.05));
+          expect(hit.bottom, closeTo(targetBox.bottom, 0.05));
+        } finally {
+          if (tempDir.existsSync()) {
+            await tempDir.delete(recursive: true);
+          }
+        }
       },
     );
 

@@ -170,18 +170,22 @@ class _SignaturePadScreenState extends ConsumerState<SignaturePadScreen> {
     }
 
     final picture = recorder.endRecording();
-    final image = await picture.toImage(outWidth, outHeight);
     try {
-      final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
-      if (byteData == null) {
-        throw StateError('Failed to encode signature PNG');
+      final image = await picture.toImage(outWidth, outHeight);
+      try {
+        final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
+        if (byteData == null) {
+          throw StateError('Failed to encode signature PNG');
+        }
+        return byteData.buffer.asUint8List(
+          byteData.offsetInBytes,
+          byteData.lengthInBytes,
+        );
+      } finally {
+        image.dispose();
       }
-      return byteData.buffer.asUint8List(
-        byteData.offsetInBytes,
-        byteData.lengthInBytes,
-      );
     } finally {
-      image.dispose();
+      picture.dispose();
     }
   }
 
@@ -254,76 +258,79 @@ class _SignaturePadScreenState extends ConsumerState<SignaturePadScreen> {
                 flex: 3,
                 child: Semantics(
                   label: 'Signature drawing canvas',
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: tokens.bgSurface,
-                      borderRadius: BorderRadius.circular(
-                        ScanItTokens.radiusMd,
+                  container: true,
+                  child: ExcludeSemantics(
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: tokens.bgSurface,
+                        borderRadius: BorderRadius.circular(
+                          ScanItTokens.radiusMd,
+                        ),
+                        border: Border.all(color: tokens.borderSubtle),
                       ),
-                      border: Border.all(color: tokens.borderSubtle),
-                    ),
-                    clipBehavior: Clip.antiAlias,
-                    child: LayoutBuilder(
-                      builder: (context, constraints) {
-                        _canvasSize = Size(
-                          constraints.maxWidth,
-                          constraints.maxHeight,
-                        );
-                        return GestureDetector(
-                          onPanStart: (details) {
-                            setState(() {
-                              _activePoints = [details.localPosition];
-                            });
-                          },
-                          onPanUpdate: (details) {
-                            setState(() {
-                              _activePoints?.add(details.localPosition);
-                            });
-                          },
-                          onPanEnd: (_) {
-                            final pts = _activePoints;
-                            if (pts != null && pts.isNotEmpty) {
+                      clipBehavior: Clip.antiAlias,
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          _canvasSize = Size(
+                            constraints.maxWidth,
+                            constraints.maxHeight,
+                          );
+                          return GestureDetector(
+                            onPanStart: (details) {
                               setState(() {
-                                _strokes.add(
-                                  _SignatureStroke(
-                                    points: List<Offset>.from(pts),
-                                    color: Color(_selectedColorHex),
-                                    strokeWidth: _selectedWidth,
-                                  ),
-                                );
-                                _activePoints = null;
+                                _activePoints = [details.localPosition];
                               });
-                            }
-                          },
-                          child: Stack(
-                            children: [
-                              Positioned.fill(
-                                child: CustomPaint(
-                                  painter: _SignaturePadPainter(
-                                    strokes: _strokes,
-                                    activePoints: _activePoints,
-                                    activeColor: Color(_selectedColorHex),
-                                    activeWidth: _selectedWidth,
-                                    baselineColor: tokens.borderSubtle,
-                                  ),
-                                ),
-                              ),
-                              if (!hasStrokes)
-                                Center(
-                                  child: IgnorePointer(
-                                    child: Text(
-                                      'Sign here',
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .titleMedium
-                                          ?.copyWith(color: tokens.textMuted),
+                            },
+                            onPanUpdate: (details) {
+                              setState(() {
+                                _activePoints?.add(details.localPosition);
+                              });
+                            },
+                            onPanEnd: (_) {
+                              final pts = _activePoints;
+                              if (pts != null && pts.isNotEmpty) {
+                                setState(() {
+                                  _strokes.add(
+                                    _SignatureStroke(
+                                      points: List<Offset>.from(pts),
+                                      color: Color(_selectedColorHex),
+                                      strokeWidth: _selectedWidth,
+                                    ),
+                                  );
+                                  _activePoints = null;
+                                });
+                              }
+                            },
+                            child: Stack(
+                              children: [
+                                Positioned.fill(
+                                  child: CustomPaint(
+                                    painter: _SignaturePadPainter(
+                                      strokes: _strokes,
+                                      activePoints: _activePoints,
+                                      activeColor: Color(_selectedColorHex),
+                                      activeWidth: _selectedWidth,
+                                      baselineColor: tokens.borderSubtle,
                                     ),
                                   ),
                                 ),
-                            ],
-                          ),
-                        );
-                      },
+                                if (!hasStrokes)
+                                  Center(
+                                    child: IgnorePointer(
+                                      child: Text(
+                                        'Sign here',
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .titleMedium
+                                            ?.copyWith(color: tokens.textMuted),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
                     ),
                   ),
                 ),
@@ -534,25 +541,31 @@ class _SavedSignatureTile extends StatelessWidget {
             ),
           ),
           Positioned(
-            right: -4,
-            top: -4,
+            right: -12,
+            top: -12,
             child: Semantics(
               label: 'Delete saved signature ${asset.name}',
               button: true,
-              child: InkWell(
+              child: InkResponse(
                 onTap: onDelete,
-                customBorder: const CircleBorder(),
-                child: Container(
-                  width: 28,
-                  height: 28,
-                  decoration: BoxDecoration(
-                    color: tokens.statusDanger,
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    Icons.close,
-                    size: 16,
-                    color: tokens.onStatusDanger,
+                radius: 24,
+                child: SizedBox(
+                  width: ScanItTokens.minTouchTarget,
+                  height: ScanItTokens.minTouchTarget,
+                  child: Center(
+                    child: Container(
+                      width: 28,
+                      height: 28,
+                      decoration: BoxDecoration(
+                        color: tokens.statusDanger,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        Icons.close,
+                        size: 16,
+                        color: tokens.onStatusDanger,
+                      ),
+                    ),
                   ),
                 ),
               ),

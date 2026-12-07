@@ -54,6 +54,7 @@ class RouteBuilderRegistry {
   const RouteBuilderRegistry({
     this.libraryBuilder,
     this.scannerBuilder,
+    this.scannerTargetBuilder,
     this.cropBuilder,
     this.enhanceBuilder,
     this.ocrBuilder,
@@ -64,6 +65,8 @@ class RouteBuilderRegistry {
 
   final WidgetBuilder? libraryBuilder;
   final WidgetBuilder? scannerBuilder;
+  final Widget Function(BuildContext context, String? targetDocumentId)?
+  scannerTargetBuilder;
   final Widget Function(BuildContext context, String docId, String pageId)?
   cropBuilder;
   final Widget Function(BuildContext context, String docId, String pageId)?
@@ -75,6 +78,31 @@ class RouteBuilderRegistry {
 }
 
 final routeRegistryProvider = Provider<RouteBuilderRegistry>((ref) {
+  Widget buildScanner(BuildContext context, String? targetDocId) {
+    return ScannerScreen(
+      targetDocumentId: targetDocId,
+      onScanComplete: (doc, pages) {
+        unawaited(ref.read(libraryControllerProvider.notifier).refresh());
+        if (targetDocId != null) {
+          if (context.canPop()) {
+            context.pop(doc);
+          } else {
+            context.go(ScanItRoutes.editorPath(targetDocId));
+          }
+          return;
+        }
+        if (doc.sourceType != DocumentSourceType.importedPdf &&
+            pages.isNotEmpty) {
+          context.pushReplacement(
+            ScanItRoutes.cropPath(doc.id, pages.first.id),
+          );
+        } else {
+          context.pushReplacement(ScanItRoutes.readerPath(doc.id));
+        }
+      },
+    );
+  }
+
   return RouteBuilderRegistry(
     libraryBuilder: (context) => LibraryScreen(
       onImportDocument: (_) async {
@@ -101,19 +129,8 @@ final routeRegistryProvider = Provider<RouteBuilderRegistry>((ref) {
         await _mergeSelectedDocuments(context, ref, docs);
       },
     ),
-    scannerBuilder: (context) => ScannerScreen(
-      onScanComplete: (doc, pages) {
-        unawaited(ref.read(libraryControllerProvider.notifier).refresh());
-        if (doc.sourceType != DocumentSourceType.importedPdf &&
-            pages.isNotEmpty) {
-          context.pushReplacement(
-            ScanItRoutes.cropPath(doc.id, pages.first.id),
-          );
-        } else {
-          context.pushReplacement(ScanItRoutes.readerPath(doc.id));
-        }
-      },
-    ),
+    scannerBuilder: (context) => buildScanner(context, null),
+    scannerTargetBuilder: buildScanner,
     cropBuilder: (context, docId, pageId) => CropPerspectiveScreen(
       docId: docId,
       pageId: pageId,
@@ -147,9 +164,14 @@ final routeRegistryProvider = Provider<RouteBuilderRegistry>((ref) {
     ),
     editorBuilder: (context, docId) => DocumentEditorScreen(
       documentId: docId,
-      onExportRequested: (doc, _) =>
-          ExportSheet.show(context, documentId: doc.id),
-      onAddPageRequested: () => context.push(ScanItRoutes.scanner),
+      onExportRequested: (doc, watermark) => ExportSheet.show(
+        context,
+        documentId: doc.id,
+        initialWatermark: watermark,
+      ),
+      onAddPageRequested: () async {
+        await context.push('${ScanItRoutes.scanner}?docId=$docId');
+      },
     ),
     readerBuilder: (context, docId) => DocumentReaderScreen(
       documentId: docId,
@@ -274,13 +296,26 @@ Future<void> _mergeSelectedDocuments(
 final appRouterProvider = Provider<GoRouter>((ref) {
   final registry = ref.watch(routeRegistryProvider);
 
+  FutureOr<bool> refreshLibraryOnExit(
+    BuildContext context,
+    GoRouterState state,
+  ) {
+    if (registry.libraryBuilder != null && ref.mounted) {
+      Future<void>.microtask(() {
+        if (ref.mounted) {
+          unawaited(ref.read(libraryControllerProvider.notifier).refresh());
+        }
+      });
+    }
+    return true;
+  }
+
   return GoRouter(
     initialLocation: ScanItRoutes.library,
     routes: [
-      ShellRoute(
-        builder: (context, state, child) {
+      StatefulShellRoute.indexedStack(
+        builder: (context, state, navigationShell) {
           final l10n = AppLocalizations.of(context);
-          final location = state.uri.path;
           final destinations = [
             AdaptiveDestination(
               label: l10n.navLibrary,
@@ -295,50 +330,69 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               route: ScanItRoutes.settings,
             ),
           ];
-          final selectedIndex = location.startsWith(ScanItRoutes.settings)
-              ? 1
-              : 0;
           return AdaptiveScaffold(
-            selectedIndex: selectedIndex,
+            selectedIndex: navigationShell.currentIndex,
             destinations: destinations,
-            onDestinationSelected: (idx) => context.go(destinations[idx].route),
+            onDestinationSelected: (idx) => navigationShell.goBranch(idx),
             floatingActionButton: Semantics(
               label: l10n.actionScanDocument,
               button: true,
               child: FloatingActionButton(
-                onPressed: () => context.push(ScanItRoutes.scanner),
+                onPressed: () async {
+                  await context.push(ScanItRoutes.scanner);
+                  if (registry.libraryBuilder != null && ref.mounted) {
+                    await ref
+                        .read(libraryControllerProvider.notifier)
+                        .refresh();
+                  }
+                },
                 tooltip: l10n.actionScanDocument,
                 child: const Icon(Icons.document_scanner_outlined),
               ),
             ),
-            body: child,
+            body: navigationShell,
           );
         },
-        routes: [
-          GoRoute(
-            path: ScanItRoutes.library,
-            builder: (context, state) =>
-                registry.libraryBuilder?.call(context) ??
-                const _LibraryPlaceholderScreen(),
+        branches: [
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: ScanItRoutes.library,
+                builder: (context, state) =>
+                    registry.libraryBuilder?.call(context) ??
+                    const _LibraryPlaceholderScreen(),
+              ),
+            ],
           ),
-          GoRoute(
-            path: ScanItRoutes.settings,
-            builder: (context, state) =>
-                registry.settingsBuilder?.call(context) ??
-                const _SettingsPlaceholderScreen(),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: ScanItRoutes.settings,
+                builder: (context, state) =>
+                    registry.settingsBuilder?.call(context) ??
+                    const _SettingsPlaceholderScreen(),
+              ),
+            ],
           ),
         ],
       ),
       GoRoute(
         path: ScanItRoutes.scanner,
+        onExit: refreshLibraryOnExit,
         builder: (context, state) {
           final l10n = AppLocalizations.of(context);
-          return registry.scannerBuilder?.call(context) ??
+          final rawDocId = state.uri.queryParameters['docId'];
+          final targetDocId = (rawDocId != null && rawDocId.trim().isNotEmpty)
+              ? rawDocId.trim()
+              : null;
+          return registry.scannerTargetBuilder?.call(context, targetDocId) ??
+              registry.scannerBuilder?.call(context) ??
               _PlaceholderModuleScreen(title: l10n.navScanner);
         },
       ),
       GoRoute(
         path: ScanItRoutes.crop,
+        onExit: refreshLibraryOnExit,
         builder: (context, state) {
           final docId = state.pathParameters['docId'] ?? '';
           final pageId = state.pathParameters['pageId'] ?? '';
@@ -352,6 +406,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: ScanItRoutes.enhance,
+        onExit: refreshLibraryOnExit,
         builder: (context, state) {
           final docId = state.pathParameters['docId'] ?? '';
           final pageId = state.pathParameters['pageId'] ?? '';
@@ -365,6 +420,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: ScanItRoutes.ocr,
+        onExit: refreshLibraryOnExit,
         builder: (context, state) {
           final docId = state.pathParameters['docId'] ?? '';
           final l10n = AppLocalizations.of(context);
@@ -377,6 +433,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: ScanItRoutes.editor,
+        onExit: refreshLibraryOnExit,
         builder: (context, state) {
           final docId = state.pathParameters['docId'] ?? '';
           final l10n = AppLocalizations.of(context);
@@ -389,6 +446,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: ScanItRoutes.reader,
+        onExit: refreshLibraryOnExit,
         builder: (context, state) {
           final docId = state.pathParameters['docId'] ?? '';
           final l10n = AppLocalizations.of(context);

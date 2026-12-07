@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -24,6 +25,7 @@ class EnhanceFilterScreen extends ConsumerStatefulWidget {
     this.libraryRepositoryOverride,
     this.vaultStorageOverride,
     this.onSaved,
+    this.useIsolate = true,
   });
 
   final String docId;
@@ -31,6 +33,7 @@ class EnhanceFilterScreen extends ConsumerStatefulWidget {
   final LibraryRepository? libraryRepositoryOverride;
   final VaultStorage? vaultStorageOverride;
   final void Function(ScanPage updatedPage)? onSaved;
+  final bool useIsolate;
 
   @override
   ConsumerState<EnhanceFilterScreen> createState() =>
@@ -57,6 +60,8 @@ class _EnhanceFilterScreenState extends ConsumerState<EnhanceFilterScreen> {
   String? _errorMessage;
   Timer? _debounceTimer;
   int _previewGeneration = 0;
+  int _previewFileSeq = 0;
+  final List<File> _trackedPreviewFiles = [];
 
   LibraryRepository get _library =>
       widget.libraryRepositoryOverride ?? ref.read(libraryRepositoryProvider);
@@ -72,7 +77,20 @@ class _EnhanceFilterScreenState extends ConsumerState<EnhanceFilterScreen> {
   @override
   void dispose() {
     _debounceTimer?.cancel();
+    _previewGeneration++;
+    _cleanupPreviewFiles();
     super.dispose();
+  }
+
+  void _cleanupPreviewFiles() {
+    for (final file in _trackedPreviewFiles) {
+      try {
+        if (file.existsSync()) {
+          file.deleteSync();
+        }
+      } catch (_) {}
+    }
+    _trackedPreviewFiles.clear();
   }
 
   Future<void> _loadPage() async {
@@ -140,6 +158,7 @@ class _EnhanceFilterScreenState extends ConsumerState<EnhanceFilterScreen> {
         final thumbFile = await _vault.resolveFile(
           _vault.tempRelPath('preset_${page.id}_${preset.name}_t.jpg'),
         );
+        if (!mounted) return;
         await processPageInIsolate(
           ProcessPageRequest(
             sourcePath: sourcePath,
@@ -152,6 +171,7 @@ class _EnhanceFilterScreenState extends ConsumerState<EnhanceFilterScreen> {
             maxOutputDim: _presetThumbMaxDim,
             jpegQuality: 78,
           ),
+          useIsolate: widget.useIsolate,
         );
         if (!mounted) return;
         final bytes = await outFile.readAsBytes();
@@ -181,18 +201,22 @@ class _EnhanceFilterScreenState extends ConsumerState<EnhanceFilterScreen> {
 
   Future<void> _renderLivePreview() async {
     final page = _page;
-    if (page == null) return;
+    if (page == null || !mounted) return;
     final gen = ++_previewGeneration;
+    final seq = ++_previewFileSeq;
 
     setState(() => _isProcessingPreview = true);
+    File? previewOut;
+    File? previewThumb;
     try {
       final origFile = await _vault.resolveFile(page.originalRelPath);
-      final previewOut = await _vault.resolveFile(
-        _vault.tempRelPath('enhance_preview_${page.id}.jpg'),
+      previewOut = await _vault.resolveFile(
+        _vault.tempRelPath('enhance_preview_${page.id}_$seq.jpg'),
       );
-      final previewThumb = await _vault.resolveFile(
-        _vault.tempRelPath('enhance_preview_${page.id}_t.jpg'),
+      previewThumb = await _vault.resolveFile(
+        _vault.tempRelPath('enhance_preview_${page.id}_${seq}_t.jpg'),
       );
+      if (!mounted) return;
 
       await processPageInIsolate(
         ProcessPageRequest(
@@ -203,11 +227,22 @@ class _EnhanceFilterScreenState extends ConsumerState<EnhanceFilterScreen> {
           maxOutputDim: _previewMaxDim,
           jpegQuality: 84,
         ),
+        useIsolate: widget.useIsolate,
       );
 
-      if (!mounted || gen != _previewGeneration) return;
+      if (!mounted || gen != _previewGeneration) {
+        _safeDeleteFile(previewOut);
+        _safeDeleteFile(previewThumb);
+        return;
+      }
       final bytes = await previewOut.readAsBytes();
-      if (!mounted || gen != _previewGeneration) return;
+      if (!mounted || gen != _previewGeneration) {
+        _safeDeleteFile(previewOut);
+        _safeDeleteFile(previewThumb);
+        return;
+      }
+      _cleanupPreviewFiles();
+      _trackedPreviewFiles.addAll([previewOut, previewThumb]);
       setState(() {
         _previewBytes = bytes;
       });
@@ -216,6 +251,15 @@ class _EnhanceFilterScreenState extends ConsumerState<EnhanceFilterScreen> {
         setState(() => _isProcessingPreview = false);
       }
     }
+  }
+
+  static void _safeDeleteFile(File? file) {
+    if (file == null) return;
+    try {
+      if (file.existsSync()) {
+        file.deleteSync();
+      }
+    } catch (_) {}
   }
 
   Future<void> _saveEnhancements() async {
@@ -258,6 +302,7 @@ class _EnhanceFilterScreenState extends ConsumerState<EnhanceFilterScreen> {
             maxOutputDim: quality.maxDim,
             jpegQuality: quality.jpegQuality,
           ),
+          useIsolate: widget.useIsolate,
         );
 
         final updated = target.copyWith(
@@ -323,6 +368,7 @@ class _EnhanceFilterScreenState extends ConsumerState<EnhanceFilterScreen> {
               child: Semantics(
                 label: 'Apply to all pages',
                 toggled: _applyToAll,
+                excludeSemantics: true,
                 child: FilterChip(
                   selected: _applyToAll,
                   onSelected: _isSaving
@@ -334,24 +380,20 @@ class _EnhanceFilterScreenState extends ConsumerState<EnhanceFilterScreen> {
             ),
           Padding(
             padding: const EdgeInsets.only(right: ScanItTokens.spaceSm),
-            child: Semantics(
-              label: l10n.actionSave,
-              button: true,
-              child: FilledButton(
-                onPressed: _isLoading || _isSaving || _page == null
-                    ? null
-                    : _saveEnhancements,
-                child: _isSaving
-                    ? SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: tokens.onBrandPrimary,
-                        ),
-                      )
-                    : Text(l10n.actionSave),
-              ),
+            child: FilledButton(
+              onPressed: _isLoading || _isSaving || _page == null
+                  ? null
+                  : _saveEnhancements,
+              child: _isSaving
+                  ? SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: tokens.onBrandPrimary,
+                      ),
+                    )
+                  : Text(l10n.actionSave),
             ),
           ),
         ],
@@ -438,6 +480,7 @@ class _EnhanceFilterScreenState extends ConsumerState<EnhanceFilterScreen> {
               child: Semantics(
                 label: 'Hold to compare original',
                 button: true,
+                excludeSemantics: true,
                 child: GestureDetector(
                   onTapDown: (_) => setState(() => _comparingOriginal = true),
                   onTapUp: (_) => setState(() => _comparingOriginal = false),
@@ -528,6 +571,7 @@ class _EnhanceFilterScreenState extends ConsumerState<EnhanceFilterScreen> {
                       label: '$label filter',
                       selected: selected,
                       button: true,
+                      excludeSemantics: true,
                       child: InkWell(
                         onTap: () => _updateParams(
                           _params.copyWith(filter: preset),
@@ -596,37 +640,30 @@ class _EnhanceFilterScreenState extends ConsumerState<EnhanceFilterScreen> {
                 ),
                 child: Row(
                   children: [
-                    Semantics(
-                      label: 'Auto Deskew',
-                      toggled: _params.autoDeskew,
-                      child: FilterChip(
-                        selected: _params.autoDeskew,
-                        onSelected: (v) => _updateParams(
-                          _params.copyWith(autoDeskew: v),
-                          immediate: true,
-                        ),
-                        avatar: const Icon(Icons.straighten, size: 16),
-                        label: const Text('Auto Deskew'),
+                    FilterChip(
+                      selected: _params.autoDeskew,
+                      onSelected: (v) => _updateParams(
+                        _params.copyWith(autoDeskew: v),
+                        immediate: true,
                       ),
+                      avatar: const Icon(Icons.straighten, size: 16),
+                      label: const Text('Auto Deskew'),
                     ),
                     const SizedBox(width: ScanItTokens.spaceSm),
-                    Semantics(
-                      label: 'Shadow Removal',
-                      toggled: _params.shadowRemoval,
-                      child: FilterChip(
-                        selected: _params.shadowRemoval,
-                        onSelected: (v) => _updateParams(
-                          _params.copyWith(shadowRemoval: v),
-                          immediate: true,
-                        ),
-                        avatar: const Icon(Icons.wb_sunny_outlined, size: 16),
-                        label: const Text('Shadow Removal'),
+                    FilterChip(
+                      selected: _params.shadowRemoval,
+                      onSelected: (v) => _updateParams(
+                        _params.copyWith(shadowRemoval: v),
+                        immediate: true,
                       ),
+                      avatar: const Icon(Icons.wb_sunny_outlined, size: 16),
+                      label: const Text('Shadow Removal'),
                     ),
                     const SizedBox(width: ScanItTokens.spaceSm),
                     Semantics(
                       label: 'Rotate 90 degrees',
                       button: true,
+                      excludeSemantics: true,
                       child: ActionChip(
                         onPressed: () => _updateParams(
                           _params.copyWith(

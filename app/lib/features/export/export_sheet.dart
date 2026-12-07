@@ -11,6 +11,7 @@ import '../../core/storage/library_repository.dart';
 import '../../core/storage/vault_storage.dart';
 import '../../core/theme/scanit_tokens.dart';
 import '../../l10n/app_localizations.dart';
+import '../editor/pdf_manipulation_service.dart';
 import 'docx_export_service.dart';
 import 'pdf_export_service.dart';
 
@@ -27,21 +28,27 @@ class ExportSheet extends ConsumerStatefulWidget {
     super.key,
     required this.documentId,
     this.initialFormat = ExportFormat.pdf,
+    this.initialWatermark,
     this.shareHandler,
     this.fontLoader,
+    this.useIsolate = true,
   });
 
   final String documentId;
   final ExportFormat initialFormat;
+  final WatermarkConfig? initialWatermark;
   final ExportShareHandler? shareHandler;
   final ExportFontLoader? fontLoader;
+  final bool useIsolate;
 
   static Future<File?> show(
     BuildContext context, {
     required String documentId,
     ExportFormat initialFormat = ExportFormat.pdf,
+    WatermarkConfig? initialWatermark,
     ExportShareHandler? shareHandler,
     ExportFontLoader? fontLoader,
+    bool useIsolate = true,
   }) {
     return showModalBottomSheet<File>(
       context: context,
@@ -51,8 +58,10 @@ class ExportSheet extends ConsumerStatefulWidget {
       builder: (_) => ExportSheet(
         documentId: documentId,
         initialFormat: initialFormat,
+        initialWatermark: initialWatermark,
         shareHandler: shareHandler,
         fontLoader: fontLoader,
+        useIsolate: useIsolate,
       ),
     );
   }
@@ -82,6 +91,13 @@ class _ExportSheetState extends ConsumerState<ExportSheet> {
   void initState() {
     super.initState();
     _format = widget.initialFormat;
+    final initialWm = widget.initialWatermark;
+    if (initialWm != null) {
+      _includeWatermark = initialWm.enabled;
+      if (initialWm.text.trim().isNotEmpty) {
+        _watermarkController.text = initialWm.text;
+      }
+    }
     _loadDocument();
   }
 
@@ -205,17 +221,19 @@ class _ExportSheetState extends ConsumerState<ExportSheet> {
         final pdfService = ref.read(pdfExportServiceProvider);
         final fonts =
             await (widget.fontLoader ?? PdfExportFontBundle.loadFromAssets)();
+        final wmText = _watermarkController.text.trim().isEmpty
+            ? 'CONFIDENTIAL'
+            : _watermarkController.text.trim();
         final watermark = _includeWatermark
-            ? WatermarkConfig(
-                enabled: true,
-                text: _watermarkController.text.trim().isEmpty
-                    ? 'CONFIDENTIAL'
-                    : _watermarkController.text.trim(),
-                opacity: 0.22,
-                angleDegrees: -35,
-                fontSize: 32,
-                tiled: false,
-              )
+            ? (widget.initialWatermark?.copyWith(enabled: true, text: wmText) ??
+                  WatermarkConfig(
+                    enabled: true,
+                    text: wmText,
+                    opacity: 0.22,
+                    angleDegrees: -35,
+                    fontSize: 32,
+                    tiled: false,
+                  ))
             : null;
 
         if (doc.sourceType == DocumentSourceType.importedPdf &&
@@ -223,7 +241,7 @@ class _ExportSheetState extends ConsumerState<ExportSheet> {
             doc.importedPdfRelPath!.isNotEmpty) {
           final srcFile = await vault.resolveFile(doc.importedPdfRelPath!);
           if (srcFile.existsSync()) {
-            final srcBytes = await srcFile.readAsBytes();
+            var workingBytes = await srcFile.readAsBytes();
             if (_searchableOcr && ocrResults.isNotEmpty) {
               final ocrByIndex = <int, OcrPageResult>{};
               for (final page in _pages) {
@@ -232,14 +250,64 @@ class _ExportSheetState extends ConsumerState<ExportSheet> {
                   ocrByIndex[page.pageIndex] = ocr;
                 }
               }
-              final injected = await pdfService.injectOcrLayerToPdfBytes(
-                sourcePdfBytes: srcBytes,
+              workingBytes = await pdfService.injectOcrLayerToPdfBytes(
+                sourcePdfBytes: workingBytes,
                 ocrByPageIndex: ocrByIndex,
                 fonts: fonts,
+                useIsolate: widget.useIsolate,
               );
-              await vault.writeBytesAtomic(exportRel, injected);
+            }
+
+            final annotationsByPage = <int, List<PageAnnotation>>{};
+            for (final page in _pages) {
+              final anns = PageAnnotation.listFromJsonString(
+                page.annotationsJson,
+              );
+              if (anns.isNotEmpty) {
+                annotationsByPage[page.pageIndex] = anns;
+              }
+            }
+            final hasAnnotations = annotationsByPage.isNotEmpty;
+
+            if (watermark != null || hasAnnotations) {
+              final sigPngs = await _loadSignaturePngs(vault, repo, _pages);
+              if (!widget.useIsolate) {
+                final updatedBytes = await pdfService
+                    .applyAnnotationsAndWatermarkToPdfBytes(
+                      sourcePdfBytes: workingBytes,
+                      annotations: annotationsByPage,
+                      fonts: fonts,
+                      watermark: watermark,
+                      signaturePngs: sigPngs,
+                      useIsolate: false,
+                    );
+                await vault.writeBytesAtomic(exportRel, updatedBytes);
+              } else {
+                final stageRel = vault.tempRelPath('export_stage_$stamp.pdf');
+                final stageFile = await vault.writeBytesAtomic(
+                  stageRel,
+                  workingBytes,
+                );
+                try {
+                  final manip = ref.read(pdfManipulationServiceProvider);
+                  await manip.applyAnnotationsAndWatermark(
+                    stageFile.path,
+                    annotationsByPage,
+                    watermark,
+                    sigPngs,
+                    outFile.path,
+                    latinFontBytes: fonts.interRegularBytes,
+                    urduFontBytes: fonts.notoNaskhArabicBytes,
+                    useIsolate: widget.useIsolate,
+                  );
+                } finally {
+                  if (stageFile.existsSync()) {
+                    await stageFile.delete();
+                  }
+                }
+              }
             } else {
-              await vault.writeBytesAtomic(exportRel, srcBytes);
+              await vault.writeBytesAtomic(exportRel, workingBytes);
             }
           } else {
             final sigPngs = await _loadSignaturePngs(vault, repo, _pages);
@@ -255,6 +323,7 @@ class _ExportSheetState extends ConsumerState<ExportSheet> {
                 searchableOcr: _searchableOcr,
                 watermark: watermark,
               ),
+              useIsolate: widget.useIsolate,
             );
           }
         } else {
@@ -271,6 +340,7 @@ class _ExportSheetState extends ConsumerState<ExportSheet> {
               searchableOcr: _searchableOcr,
               watermark: watermark,
             ),
+            useIsolate: widget.useIsolate,
           );
         }
       } else {
@@ -283,6 +353,7 @@ class _ExportSheetState extends ConsumerState<ExportSheet> {
           vaultRootPath: vaultRoot.path,
           includeImages: _includeDocxImages,
           includeOcrText: true,
+          useIsolate: widget.useIsolate,
         );
       }
 

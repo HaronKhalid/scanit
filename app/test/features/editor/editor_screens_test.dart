@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -21,14 +20,37 @@ import 'package:scanit/features/reader/pdf_page_renderer.dart';
 import 'package:scanit/l10n/app_localizations.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
-final Uint8List _kTinyPng = base64Decode(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2ScAAAAASUVORK5CYII=',
-);
+Uint8List _makeSyntheticPng({int width = 20, int height = 28}) {
+  final img = im.Image(width: width, height: height, numChannels: 4);
+  im.fill(img, color: im.ColorRgba8(245, 247, 250, 255));
+  return Uint8List.fromList(im.encodePng(img));
+}
 
 Uint8List _makeSyntheticJpeg({int width = 200, int height = 280}) {
   final img = im.Image(width: width, height: height);
   im.fill(img, color: im.ColorRgb8(240, 244, 248));
   return Uint8List.fromList(im.encodeJpg(img, quality: 75));
+}
+
+Future<void> _pumpUntilAsync(
+  WidgetTester tester, {
+  Finder? waitFor,
+  Finder? waitUntilGone,
+  Duration timeout = const Duration(seconds: 10),
+}) async {
+  final deadline = DateTime.now().add(timeout);
+  while (DateTime.now().isBefore(deadline)) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 25)),
+    );
+    await tester.pump(const Duration(milliseconds: 50));
+    final foundOk = waitFor == null || waitFor.evaluate().isNotEmpty;
+    final goneOk = waitUntilGone == null || waitUntilGone.evaluate().isEmpty;
+    if (foundOk && goneOk) {
+      await tester.pump(const Duration(milliseconds: 50));
+      return;
+    }
+  }
 }
 
 class _FakePdfPageRenderer implements PdfPageRenderer {
@@ -58,7 +80,7 @@ class _FakePdfPageRenderer implements PdfPageRenderer {
     required int width,
     required int height,
   }) async {
-    return _kTinyPng;
+    return _makeSyntheticPng();
   }
 
   @override
@@ -88,7 +110,14 @@ void main() {
   tearDown(() async {
     await dbHelper.close();
     if (tempDir.existsSync()) {
-      await tempDir.delete(recursive: true);
+      for (var attempt = 0; attempt < 5; attempt++) {
+        try {
+          await tempDir.delete(recursive: true);
+          break;
+        } on FileSystemException {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        }
+      }
     }
   });
 
@@ -139,7 +168,11 @@ void main() {
         );
 
         await tester.tap(find.text('Open Pad'));
-        await tester.pumpAndSettle();
+        await _pumpUntilAsync(
+          tester,
+          waitFor: find.text('No saved signatures yet'),
+        );
+        await tester.pump(const Duration(milliseconds: 400));
 
         expect(find.text('Sign here'), findsOneWidget);
         expect(
@@ -156,39 +189,45 @@ void main() {
         // Draw a stroke
         final canvasFinder = find.bySemanticsLabel('Signature drawing canvas');
         await tester.drag(canvasFinder, const Offset(100, 20));
-        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 50));
         expect(find.text('Sign here'), findsNothing);
 
         // Undo clears the single stroke
         await tester.tap(find.bySemanticsLabel('Undo signature stroke'));
-        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 50));
         expect(find.text('Sign here'), findsOneWidget);
 
         // Draw again and Clear
         await tester.drag(canvasFinder, const Offset(80, 15));
-        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 50));
         await tester.tap(find.bySemanticsLabel('Clear signature canvas'));
-        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 50));
         expect(find.text('Sign here'), findsOneWidget);
 
         // Draw final signature and save
         await tester.drag(canvasFinder, const Offset(110, 25));
-        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 100));
 
-        await tester.runAsync(() async {
-          await tester.tap(find.text('Save & Place Signature'));
-          // Allow Picture.toImage + atomic write to complete
-          await Future<void>.delayed(const Duration(milliseconds: 250));
-        });
-        await tester.pumpAndSettle();
+        await tester.tap(find.text('Save & Place Signature'));
+        await _pumpUntilAsync(
+          tester,
+          waitFor: find.text('Open Pad'),
+          waitUntilGone: find.text('Signature Pad'),
+          timeout: const Duration(seconds: 20),
+        );
+        await tester.pump(const Duration(milliseconds: 400));
 
         expect(poppedAsset, isNotNull);
-        final savedList = await repo.listSignatures();
+        final savedList = await tester.runAsync(() => repo.listSignatures());
         expect(savedList, hasLength(1));
 
-        final pngFile = await vault.resolveFile(poppedAsset!.imageRelPath);
-        expect(pngFile.existsSync(), isTrue);
-        final decoded = im.decodePng(await pngFile.readAsBytes());
+        final pngFile = await tester.runAsync(
+          () => vault.resolveFile(poppedAsset!.imageRelPath),
+        );
+        expect(pngFile!.existsSync(), isTrue);
+        final decoded = im.decodePng(
+          (await tester.runAsync(() => pngFile.readAsBytes()))!,
+        );
         expect(decoded, isNotNull);
         expect(decoded!.numChannels, 4);
         // Corner pixel should remain transparent (alpha == 0)
@@ -196,24 +235,20 @@ void main() {
 
         // Re-open SignaturePadScreen to verify saved picker strip + delete
         await tester.tap(find.text('Open Pad'));
-        await tester.pumpAndSettle();
-
         final savedTile = find.bySemanticsLabel(
           'Place saved signature ${poppedAsset!.name}',
         );
+        await _pumpUntilAsync(tester, waitFor: savedTile);
         expect(savedTile, findsOneWidget);
 
         final deleteTile = find.bySemanticsLabel(
           'Delete saved signature ${poppedAsset!.name}',
         );
-        await tester.runAsync(() async {
-          await tester.tap(deleteTile);
-          await Future<void>.delayed(const Duration(milliseconds: 100));
-        });
-        await tester.pumpAndSettle();
+        await tester.tap(deleteTile);
+        await _pumpUntilAsync(tester, waitUntilGone: savedTile);
 
         expect(savedTile, findsNothing);
-        expect(await repo.listSignatures(), isEmpty);
+        expect(await tester.runAsync(() => repo.listSignatures()), isEmpty);
       },
     );
   });
@@ -223,111 +258,157 @@ void main() {
       'rotates/deletes pages with undo/redo, configures watermark, adds Urdu text annotation, and saves scan doc',
       (tester) async {
         final now = DateTime.fromMillisecondsSinceEpoch(1700000000000);
-        final jpeg = _makeSyntheticJpeg();
+        final jpeg = _makeSyntheticJpeg(width: 200, height: 280);
 
         final pages = <ScanPage>[];
-        for (var i = 0; i < 2; i++) {
-          final pageId = 'page-$i';
-          final orig = vault.originalPageRelPath('doc-scan', pageId);
-          final proc = vault.processedPageRelPath('doc-scan', pageId);
-          final thumb = vault.pageThumbnailRelPath('doc-scan', pageId);
-          await vault.writeBytesAtomic(orig, jpeg);
-          await vault.writeBytesAtomic(proc, jpeg);
-          await vault.writeBytesAtomic(thumb, jpeg);
-          pages.add(
-            ScanPage(
-              id: pageId,
-              documentId: 'doc-scan',
-              pageIndex: i,
-              originalRelPath: orig,
-              processedRelPath: proc,
-              thumbnailRelPath: thumb,
-              width: 200,
-              height: 280,
-            ),
-          );
-        }
+        await tester.runAsync(() async {
+          for (var i = 0; i < 2; i++) {
+            final pageId = 'page-$i';
+            final orig = vault.originalPageRelPath('doc-scan', pageId);
+            final proc = vault.processedPageRelPath('doc-scan', pageId);
+            final thumb = vault.pageThumbnailRelPath('doc-scan', pageId);
+            await vault.writeBytesAtomic(orig, jpeg);
+            await vault.writeBytesAtomic(proc, jpeg);
+            await vault.writeBytesAtomic(thumb, jpeg);
+            pages.add(
+              ScanPage(
+                id: pageId,
+                documentId: 'doc-scan',
+                pageIndex: i,
+                originalRelPath: orig,
+                processedRelPath: proc,
+                thumbnailRelPath: thumb,
+                width: 200,
+                height: 280,
+              ),
+            );
+          }
 
-        await repo.insertDocumentWithPages(
-          ScanDocument(
-            id: 'doc-scan',
-            title: 'Office Receipt',
-            sourceType: DocumentSourceType.scan,
-            pageCount: 2,
-            byteSize: jpeg.length * 2,
-            thumbnailRelPath: pages.first.thumbnailRelPath,
-            createdAt: now,
-            updatedAt: now,
-          ),
-          pages,
-        );
+          await repo.insertDocumentWithPages(
+            ScanDocument(
+              id: 'doc-scan',
+              title: 'Office Receipt',
+              sourceType: DocumentSourceType.scan,
+              pageCount: 2,
+              byteSize: jpeg.length * 2,
+              thumbnailRelPath: pages.first.thumbnailRelPath,
+              createdAt: now,
+              updatedAt: now,
+            ),
+            pages,
+          );
+        });
 
         await tester.pumpWidget(
-          wrapWithApp(const DocumentEditorScreen(documentId: 'doc-scan')),
+          wrapWithApp(
+            DocumentEditorScreen(
+              documentId: 'doc-scan',
+              onAddPageRequested: () async {},
+              useIsolate: false,
+            ),
+          ),
         );
-        await tester.pumpAndSettle();
+        await _pumpUntilAsync(tester, waitFor: find.text('Office Receipt'));
 
         expect(find.text('Office Receipt'), findsOneWidget);
         expect(find.text('Page 1'), findsOneWidget);
         expect(find.text('Page 2'), findsOneWidget);
+        expect(find.text('Scan Page'), findsOneWidget);
+        expect(find.text('Import Image'), findsOneWidget);
         expect(find.bySemanticsLabel('Undo edit'), findsOneWidget);
         expect(find.bySemanticsLabel('Export document'), findsOneWidget);
 
         // Rotate Page 1, then test Undo & Redo
         await tester.tap(find.bySemanticsLabel('Rotate page 1'));
-        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 50));
         expect(find.textContaining('90° rotated'), findsOneWidget);
 
         await tester.tap(find.bySemanticsLabel('Undo edit'));
-        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 50));
         expect(find.textContaining('90° rotated'), findsNothing);
 
         await tester.tap(find.bySemanticsLabel('Redo edit'));
-        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 50));
         expect(find.textContaining('90° rotated'), findsOneWidget);
 
         // Delete Page 2, then guard against deleting last remaining page
         await tester.tap(find.bySemanticsLabel('Delete page 2'));
-        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 50));
         expect(find.text('Page 2'), findsNothing);
 
         await tester.tap(find.bySemanticsLabel('Delete page 1'));
-        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 50));
         expect(find.text('Page 1'), findsOneWidget);
+        // Clear the "Document must contain at least 1 page" SnackBar before tapping bottom toolbar tools.
+        ScaffoldMessenger.of(tester.element(find.byType(DocumentEditorScreen)))
+            .removeCurrentSnackBar();
+        await tester.pump(const Duration(milliseconds: 300));
 
         // Switch to Annotate tab
         await tester.tap(find.text('Annotate'));
-        await tester.pumpAndSettle();
+        await _pumpUntilAsync(
+          tester,
+          waitFor: find.bySemanticsLabel('Watermark tool'),
+        );
 
         // Open Watermark sheet & enable watermark
-        await tester.tap(find.bySemanticsLabel('Watermark tool'));
-        await tester.pumpAndSettle();
-        expect(find.text('Watermark Configuration'), findsOneWidget);
+        final watermarkTool = find.bySemanticsLabel('Watermark tool');
+        await tester.ensureVisible(watermarkTool);
+        await tester.pump();
+        await tester.tap(watermarkTool);
+        await _pumpUntilAsync(
+          tester,
+          waitFor: find.text('Watermark Configuration'),
+        );
+        await tester.pump(const Duration(milliseconds: 400));
         await tester.tap(find.bySemanticsLabel('Enable watermark'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Apply Watermark'));
-        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 50));
+        final applyWatermark = find.widgetWithText(
+          FilledButton,
+          'Apply Watermark',
+        );
+        await tester.ensureVisible(applyWatermark);
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.tap(applyWatermark);
+        await _pumpUntilAsync(
+          tester,
+          waitUntilGone: find.text('Watermark Configuration'),
+        );
+        await tester.pump(const Duration(milliseconds: 400));
 
         // Add Urdu RTL text annotation
-        await tester.tap(find.bySemanticsLabel('Text Box tool'));
-        await tester.pumpAndSettle();
+        final textBoxTool = find.bySemanticsLabel('Text Box tool');
+        await tester.ensureVisible(textBoxTool);
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.tap(textBoxTool);
+        await tester.pump(const Duration(milliseconds: 50));
         await tester.tap(find.bySemanticsLabel('Page annotations canvas'));
-        await tester.pumpAndSettle();
+        await _pumpUntilAsync(tester, waitFor: find.text('Apply'));
         await tester.enterText(find.byType(TextField).last, 'تصدیق');
         await tester.tap(find.text('Apply'));
-        await tester.pumpAndSettle();
+        await _pumpUntilAsync(
+          tester,
+          waitFor: find.text('تصدیق'),
+          waitUntilGone: find.byType(AlertDialog),
+        );
+        await tester.pump(const Duration(milliseconds: 300));
         expect(find.text('تصدیق'), findsOneWidget);
 
-        // Save edits to SQLite
-        await tester.runAsync(() async {
-          await tester.tap(find.bySemanticsLabel('Save edits'));
-          await Future<void>.delayed(const Duration(milliseconds: 150));
-        });
-        await tester.pumpAndSettle();
+        // Save edits to SQLite & bake rotation in Isolate
+        await tester.tap(find.bySemanticsLabel('Save edits'));
+        await _pumpUntilAsync(
+          tester,
+          waitFor: find.text('Changes saved offline'),
+        );
 
-        final persistedPages = await repo.getPagesForDocument('doc-scan');
+        final persistedPages = await tester.runAsync(
+          () => repo.getPagesForDocument('doc-scan'),
+        );
         expect(persistedPages, hasLength(1));
-        expect(persistedPages.first.enhancement.rotationQuarterTurns, 1);
+        expect(persistedPages!.first.enhancement.rotationQuarterTurns, 1);
+        // Baked 90-degree rotation swaps 200x280 -> 280x200
+        expect(persistedPages.first.width, 280);
+        expect(persistedPages.first.height, 200);
         final parsedAnns = PageAnnotation.listFromJsonString(
           persistedPages.first.annotationsJson,
         );
@@ -340,42 +421,48 @@ void main() {
     testWidgets(
       'handles importedPdf rotate/delete/save and splitPdf using FakePdfPageRenderer',
       (tester) async {
-        final pdfDoc = pw.Document();
-        for (var i = 1; i <= 3; i++) {
-          pdfDoc.addPage(
-            pw.Page(
-              pageFormat: pw_pdf.PdfPageFormat.a4,
-              build: (_) => pw.Center(child: pw.Text('PDF Page $i')),
-            ),
-          );
-        }
-        final pdfBytes = await pdfDoc.save();
         final relPath = vault.importedPdfRelPath('doc-pdf');
-        await vault.writeBytesAtomic(relPath, pdfBytes);
+        late Uint8List pdfBytes;
+        await tester.runAsync(() async {
+          final pdfDoc = pw.Document();
+          for (var i = 1; i <= 3; i++) {
+            pdfDoc.addPage(
+              pw.Page(
+                pageFormat: pw_pdf.PdfPageFormat.a4,
+                build: (_) => pw.Center(child: pw.Text('PDF Page $i')),
+              ),
+            );
+          }
+          pdfBytes = await pdfDoc.save();
+          await vault.writeBytesAtomic(relPath, pdfBytes);
 
-        final now = DateTime.fromMillisecondsSinceEpoch(1700000000000);
-        await repo.insertDocumentWithPages(
-          ScanDocument(
-            id: 'doc-pdf',
-            title: 'Contract PDF',
-            sourceType: DocumentSourceType.importedPdf,
-            importedPdfRelPath: relPath,
-            pageCount: 3,
-            byteSize: pdfBytes.length,
-            createdAt: now,
-            updatedAt: now,
-          ),
-          const [],
-        );
+          final now = DateTime.fromMillisecondsSinceEpoch(1700000000000);
+          await repo.insertDocumentWithPages(
+            ScanDocument(
+              id: 'doc-pdf',
+              title: 'Contract PDF',
+              sourceType: DocumentSourceType.importedPdf,
+              importedPdfRelPath: relPath,
+              pageCount: 3,
+              byteSize: pdfBytes.length,
+              createdAt: now,
+              updatedAt: now,
+            ),
+            const [],
+          );
+        });
 
         final fakeRenderer = _FakePdfPageRenderer(pageCount: 3);
         await tester.pumpWidget(
           wrapWithApp(
-            const DocumentEditorScreen(documentId: 'doc-pdf'),
+            const DocumentEditorScreen(
+              documentId: 'doc-pdf',
+              useIsolate: false,
+            ),
             renderer: fakeRenderer,
           ),
         );
-        await tester.pumpAndSettle();
+        await _pumpUntilAsync(tester, waitFor: find.text('Contract PDF'));
 
         expect(fakeRenderer.opened, isTrue);
         expect(find.text('Page 1'), findsOneWidget);
@@ -383,38 +470,41 @@ void main() {
 
         // Rotate Page 1 and delete Page 3, then save
         await tester.tap(find.bySemanticsLabel('Rotate page 1'));
-        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 50));
         await tester.tap(find.bySemanticsLabel('Delete page 3'));
-        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 50));
 
-        await tester.runAsync(() async {
-          await tester.tap(find.bySemanticsLabel('Save edits'));
-          await Future<void>.delayed(const Duration(milliseconds: 300));
-        });
-        await tester.pumpAndSettle();
+        await tester.tap(find.bySemanticsLabel('Save edits'));
+        await _pumpUntilAsync(
+          tester,
+          waitFor: find.text('Changes saved offline'),
+        );
 
-        final updatedDoc = await repo.getDocument('doc-pdf');
+        final updatedDoc = await tester.runAsync(
+          () => repo.getDocument('doc-pdf'),
+        );
         expect(updatedDoc?.pageCount, 2);
 
-        final savedPdfFile = await vault.resolveFile(relPath);
-        final openedSaved = pdoc.PdfDocument.open(
-          await savedPdfFile.readAsBytes(),
-        );
+        final savedBytes = await tester.runAsync(() async {
+          final savedPdfFile = await vault.resolveFile(relPath);
+          return savedPdfFile.readAsBytes();
+        });
+        final openedSaved = pdoc.PdfDocument.open(savedBytes!);
         expect(openedSaved.pageCount, 2);
         expect(openedSaved.page(0).rotation, 90);
 
         // Split the 2-page PDF into 2 documents via Split modal
         await tester.tap(find.bySemanticsLabel('Split PDF'));
-        await tester.pumpAndSettle();
+        await _pumpUntilAsync(tester, waitFor: find.text('Split Document'));
         await tester.enterText(find.byType(TextField).last, '1, 2');
-        await tester.runAsync(() async {
-          await tester.tap(find.text('Split'));
-          await Future<void>.delayed(const Duration(milliseconds: 300));
-        });
-        await tester.pumpAndSettle();
+        await tester.tap(find.text('Split'));
+        await _pumpUntilAsync(
+          tester,
+          waitFor: find.text('Split into 2 documents'),
+        );
 
-        final allDocs = await repo.listDocuments();
-        expect(allDocs.length, 3);
+        final allDocs = await tester.runAsync(() => repo.listDocuments());
+        expect(allDocs!.length, 3);
       },
     );
   });

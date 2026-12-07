@@ -195,4 +195,59 @@ void main() {
       }
     }
   });
+
+  test(
+    'appendPagesToDocument appends pages onto existing ScanDocument',
+    () async {
+      final img1 = await writeSampleImage('p1.jpg');
+      final img2 = await writeSampleImage('p2.jpg');
+      final img3 = await writeSampleImage('p3.jpg');
+
+      final importer = DocumentImporter(
+        vaultStorage: vault,
+        libraryRepository: repo,
+      );
+
+      final initialDoc = await importer.importCapturedBatch([
+        BatchCapturedPage(
+          id: 'b1',
+          sourcePath: img1,
+          capturedAt: DateTime(2026, 12, 7),
+        ),
+      ], title: 'Append Test');
+      expect(initialDoc, isNotNull);
+      expect(initialDoc!.pageCount, 1);
+
+      final updatedDoc = await importer.appendPagesToDocument(initialDoc.id, [
+        BatchCapturedPage(
+          id: 'b2',
+          sourcePath: img2,
+          capturedAt: DateTime(2026, 12, 7),
+        ),
+        BatchCapturedPage(
+          id: 'b3',
+          sourcePath: img3,
+          capturedAt: DateTime(2026, 12, 7),
+        ),
+      ]);
+
+      expect(updatedDoc, isNotNull);
+      expect(updatedDoc!.pageCount, 3);
+      expect(updatedDoc.byteSize, greaterThan(initialDoc.byteSize));
+
+      final pages = await repo.getPagesForDocument(initialDoc.id);
+      expect(pages.length, 3);
+      expect(pages.map((p) => p.pageIndex).toList(), [0, 1, 2]);
+      for (final page in pages) {
+        expect(
+          (await vault.resolveFile(page.originalRelPath)).existsSync(),
+          isTrue,
+        );
+        expect(
+          (await vault.resolveFile(page.processedRelPath)).existsSync(),
+          isTrue,
+        );
+      }
+    },
+  );
 }

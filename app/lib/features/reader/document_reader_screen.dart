@@ -78,6 +78,7 @@ class _DocumentReaderScreenState extends ConsumerState<DocumentReaderScreen> {
   List<ReaderSearchMatch> _matches = const [];
   int _activeMatchIndex = -1;
   Offset? _doubleTapLocalPosition;
+  int _reloadGeneration = 0;
 
   @override
   void initState() {
@@ -398,6 +399,30 @@ class _DocumentReaderScreenState extends ConsumerState<DocumentReaderScreen> {
     }
   }
 
+  Future<void> _openSubRouteAndReload(String route) async {
+    final prevPage = _currentPage;
+    await context.push(route);
+    if (!mounted) return;
+    _pageCache.clear();
+    _inFlightLoads.clear();
+    _pageSizes.clear();
+    _searchablePdfDoc = null;
+    if (_document?.sourceType == DocumentSourceType.importedPdf) {
+      ref.invalidate(pdfPageRendererProvider);
+    }
+    setState(() {
+      _reloadGeneration++;
+    });
+    await _loadDocument();
+    if (!mounted) return;
+    if (prevPage > 0 && _totalPages > 0) {
+      _jumpToPage(prevPage.clamp(0, _totalPages - 1));
+    }
+    if (_searchOpen && _searchQuery.trim().isNotEmpty) {
+      await _runSearch(_searchQuery);
+    }
+  }
+
   Future<void> _handleShareOrExport(ScanDocument doc) async {
     if (widget.onExportDocument != null) {
       await widget.onExportDocument!(doc);
@@ -466,7 +491,9 @@ class _DocumentReaderScreenState extends ConsumerState<DocumentReaderScreen> {
             child: IconButton(
               onPressed: doc == null
                   ? null
-                  : () => context.push(ScanItRoutes.ocrPath(doc.id)),
+                  : () => unawaited(
+                      _openSubRouteAndReload(ScanItRoutes.ocrPath(doc.id)),
+                    ),
               tooltip: l10n.actionRunOcr,
               icon: const Icon(Icons.document_scanner_outlined),
             ),
@@ -477,7 +504,9 @@ class _DocumentReaderScreenState extends ConsumerState<DocumentReaderScreen> {
             child: IconButton(
               onPressed: doc == null
                   ? null
-                  : () => context.push(ScanItRoutes.editorPath(doc.id)),
+                  : () => unawaited(
+                      _openSubRouteAndReload(ScanItRoutes.editorPath(doc.id)),
+                    ),
               tooltip: l10n.actionEdit,
               icon: const Icon(Icons.edit_outlined),
             ),
@@ -625,6 +654,7 @@ class _DocumentReaderScreenState extends ConsumerState<DocumentReaderScreen> {
       itemBuilder: (context, pageIndex) {
         return _ReaderPageCanvas(
           pageIndex: pageIndex,
+          reloadGeneration: _reloadGeneration,
           loadData: () => _loadPageData(pageIndex),
           initialPageSize: _pageSizes[pageIndex],
           matches: _matches
@@ -747,6 +777,7 @@ class _DocumentReaderScreenState extends ConsumerState<DocumentReaderScreen> {
 class _ReaderPageCanvas extends StatefulWidget {
   const _ReaderPageCanvas({
     required this.pageIndex,
+    required this.reloadGeneration,
     required this.loadData,
     required this.initialPageSize,
     required this.matches,
@@ -759,6 +790,7 @@ class _ReaderPageCanvas extends StatefulWidget {
   });
 
   final int pageIndex;
+  final int reloadGeneration;
   final Future<_LoadedPageData> Function() loadData;
   final RenderedPageSize? initialPageSize;
   final List<ReaderSearchMatch> matches;
@@ -785,7 +817,8 @@ class _ReaderPageCanvasState extends State<_ReaderPageCanvas> {
   @override
   void didUpdateWidget(covariant _ReaderPageCanvas oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.pageIndex != widget.pageIndex) {
+    if (oldWidget.pageIndex != widget.pageIndex ||
+        oldWidget.reloadGeneration != widget.reloadGeneration) {
       _dataFuture = widget.loadData();
     }
   }

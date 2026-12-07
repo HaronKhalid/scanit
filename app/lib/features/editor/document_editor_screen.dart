@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image/image.dart' as im;
 import 'package:image_picker/image_picker.dart';
 import 'package:path/path.dart' as p;
 import 'package:pdf_document/pdf_document.dart' as pdoc;
@@ -18,6 +19,7 @@ import '../../core/theme/scanit_tokens.dart';
 import '../../core/utils/lru_memory_cache.dart';
 import '../../core/widgets/empty_state_view.dart';
 import '../../l10n/app_localizations.dart';
+import '../enhancement/image_pipeline.dart';
 import '../reader/pdf_page_renderer.dart';
 import 'annotation_overlay.dart';
 import 'pdf_manipulation_service.dart';
@@ -49,6 +51,7 @@ class DocumentEditorScreen extends ConsumerStatefulWidget {
     required this.documentId,
     this.onExportRequested,
     this.onAddPageRequested,
+    this.useIsolate = true,
   });
 
   final String documentId;
@@ -57,7 +60,8 @@ class DocumentEditorScreen extends ConsumerStatefulWidget {
     WatermarkConfig? watermark,
   )?
   onExportRequested;
-  final VoidCallback? onAddPageRequested;
+  final Future<void> Function()? onAddPageRequested;
+  final bool useIsolate;
 
   @override
   ConsumerState<DocumentEditorScreen> createState() =>
@@ -81,6 +85,7 @@ class _DocumentEditorScreenState extends ConsumerState<DocumentEditorScreen> {
     maxEntries: 24,
   );
   final Map<String, Uint8List> _signaturePngs = {};
+  final Map<String, int> _bakedScanRotations = {};
   final TextEditingController _titleController = TextEditingController();
   final List<_EditorSnapshot> _undoStack = [];
   final List<_EditorSnapshot> _redoStack = [];
@@ -126,6 +131,16 @@ class _DocumentEditorScreenState extends ConsumerState<DocumentEditorScreen> {
 
   int get _pageCount =>
       _isImportedPdf ? _pdfTransforms.length : _scanPages.length;
+
+  int _pendingPreviewTurns(int displayIndex) {
+    if (displayIndex < 0 || displayIndex >= _pageCount) return 0;
+    if (_isImportedPdf) {
+      return ((_pdfTransforms[displayIndex].quarterTurns % 4) + 4) % 4;
+    }
+    final page = _scanPages[displayIndex];
+    final baked = _bakedScanRotations[page.id] ?? 0;
+    return ((page.enhancement.rotationQuarterTurns - baked) % 4 + 4) % 4;
+  }
 
   Future<void> _loadDocument() async {
     setState(() {
@@ -198,6 +213,13 @@ class _DocumentEditorScreenState extends ConsumerState<DocumentEditorScreen> {
         _signaturePngs
           ..clear()
           ..addAll(sigBytes);
+        _bakedScanRotations
+          ..clear()
+          ..addEntries(
+            pages.map(
+              (p) => MapEntry(p.id, p.enhancement.rotationQuarterTurns % 4),
+            ),
+          );
         _undoStack.clear();
         _redoStack.clear();
         _activePageIndex = 0;
@@ -480,6 +502,7 @@ class _DocumentEditorScreenState extends ConsumerState<DocumentEditorScreen> {
             pdfFile.path,
             _pdfTransforms,
             tempOut.path,
+            useIsolate: widget.useIsolate,
           );
           workingPdfPath = tempOut.path;
         }
@@ -505,6 +528,7 @@ class _DocumentEditorScreenState extends ConsumerState<DocumentEditorScreen> {
             stampedOut.path,
             latinFontBytes: fonts?.latinFontBytes,
             urduFontBytes: fonts?.urduFontBytes,
+            useIsolate: widget.useIsolate,
           );
           workingPdfPath = stampedOut.path;
         }
@@ -527,11 +551,11 @@ class _DocumentEditorScreenState extends ConsumerState<DocumentEditorScreen> {
             byteSize: bytes.length,
             updatedAt: DateTime.now(),
           );
-          await repo.insertDocumentWithPages(updatedDoc, const []);
+          await repo.updateDocument(updatedDoc);
           _document = updatedDoc;
         }
       } else {
-        // Persist scanned/importedImage page deletions, order, rotations, & annotations
+        // Persist scanned/importedImage page deletions, order, baked rotations, & annotations
         final existing = await repo.getPagesForDocument(doc.id);
         final keptIds = _scanPages.map((p) => p.id).toSet();
         for (final oldPage in existing) {
@@ -541,7 +565,46 @@ class _DocumentEditorScreenState extends ConsumerState<DocumentEditorScreen> {
         }
         await repo.reorderPages(doc.id, [for (final p in _scanPages) p.id]);
         for (var i = 0; i < _scanPages.length; i++) {
-          final page = _scanPages[i];
+          var page = _scanPages[i];
+          final bakedTurns = _bakedScanRotations[page.id] ?? 0;
+          final targetTurns = page.enhancement.rotationQuarterTurns % 4;
+          if (targetTurns != bakedTurns && page.originalRelPath.isNotEmpty) {
+            final origFile = await vault.resolveFile(page.originalRelPath);
+            if (origFile.existsSync()) {
+              final procFile = await vault.resolveFile(
+                page.processedRelPath.isNotEmpty
+                    ? page.processedRelPath
+                    : vault.processedPageRelPath(doc.id, page.id),
+              );
+              final thumbFile = await vault.resolveFile(
+                page.thumbnailRelPath.isNotEmpty
+                    ? page.thumbnailRelPath
+                    : vault.pageThumbnailRelPath(doc.id, page.id),
+              );
+              final processed = widget.useIsolate
+                  ? await processPageInIsolate(
+                      ProcessPageRequest(
+                        sourcePath: origFile.path,
+                        outputPath: procFile.path,
+                        thumbPath: thumbFile.path,
+                        params: page.enhancement,
+                      ),
+                    )
+                  : await _bakeRotationInline(
+                      sourcePath: origFile.path,
+                      outputPath: procFile.path,
+                      thumbPath: thumbFile.path,
+                      quarterTurns: targetTurns,
+                    );
+              _imageCache.remove(page.processedRelPath);
+              _imageCache.remove(page.thumbnailRelPath);
+              _bakedScanRotations[page.id] = targetTurns;
+              page = page.copyWith(
+                width: processed.width,
+                height: processed.height,
+              );
+            }
+          }
           final anns = _annotationsByPage[i] ?? const <PageAnnotation>[];
           final updated = page.copyWith(
             pageIndex: i,
@@ -572,10 +635,6 @@ class _DocumentEditorScreenState extends ConsumerState<DocumentEditorScreen> {
   }
 
   Future<void> _addPageFromGallery() async {
-    if (widget.onAddPageRequested != null) {
-      widget.onAddPageRequested!();
-      return;
-    }
     final doc = _document;
     if (doc == null || _isImportedPdf) return;
     try {
@@ -614,6 +673,8 @@ class _DocumentEditorScreenState extends ConsumerState<DocumentEditorScreen> {
         nextPages,
       );
       if (!mounted) return;
+      _bakedScanRotations[newPage.id] =
+          newPage.enhancement.rotationQuarterTurns % 4;
       setState(() {
         _scanPages = nextPages;
         _hasUnsavedChanges = false;
@@ -680,168 +741,12 @@ class _DocumentEditorScreenState extends ConsumerState<DocumentEditorScreen> {
   }
 
   Future<void> _openWatermarkSheet() async {
-    var draft = _watermark;
-    final textController = TextEditingController(text: draft.text);
-    const wmColors = [0xFF334155, 0xFF0B6B63, 0xFF1D4ED8, 0xFFB91C1C];
-
     final updated = await showModalBottomSheet<WatermarkConfig>(
       context: context,
       isScrollControlled: true,
-      builder: (sheetCtx) {
-        return StatefulBuilder(
-          builder: (ctx, setSheetState) {
-            final tokens = ctx.scanItTokens;
-            final isUrdu = PdfManipulationService.containsArabicOrUrdu(
-              textController.text,
-            );
-            return Padding(
-              padding: EdgeInsets.only(
-                left: ScanItTokens.spaceLg,
-                right: ScanItTokens.spaceLg,
-                top: ScanItTokens.spaceLg,
-                bottom:
-                    MediaQuery.of(ctx).viewInsets.bottom + ScanItTokens.spaceLg,
-              ),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            'Watermark Configuration',
-                            style: Theme.of(ctx).textTheme.titleMedium,
-                          ),
-                        ),
-                        Semantics(
-                          label: 'Enable watermark',
-                          toggled: draft.enabled,
-                          child: Switch.adaptive(
-                            value: draft.enabled,
-                            activeTrackColor: tokens.brandPrimary,
-                            onChanged: (v) => setSheetState(
-                              () => draft = draft.copyWith(enabled: v),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: ScanItTokens.spaceSm),
-                    TextField(
-                      controller: textController,
-                      textDirection: isUrdu
-                          ? TextDirection.rtl
-                          : TextDirection.ltr,
-                      style: TextStyle(
-                        fontFamily: isUrdu ? 'Noto Naskh Arabic' : 'Inter',
-                      ),
-                      decoration: const InputDecoration(
-                        labelText: 'Watermark Text',
-                        border: OutlineInputBorder(),
-                      ),
-                      onChanged: (val) => setSheetState(() {
-                        draft = draft.copyWith(text: val);
-                      }),
-                    ),
-                    const SizedBox(height: ScanItTokens.spaceMd),
-                    Text('Opacity (${(draft.opacity * 100).round()}%)'),
-                    Slider(
-                      min: 0.05,
-                      max: 0.80,
-                      divisions: 15,
-                      value: draft.opacity.clamp(0.05, 0.80),
-                      onChanged: (v) => setSheetState(
-                        () => draft = draft.copyWith(opacity: v),
-                      ),
-                    ),
-                    Text('Angle (${draft.angleDegrees.round()}°)'),
-                    Slider(
-                      min: -60,
-                      max: 60,
-                      divisions: 24,
-                      value: draft.angleDegrees.clamp(-60.0, 60.0),
-                      onChanged: (v) => setSheetState(
-                        () => draft = draft.copyWith(angleDegrees: v),
-                      ),
-                    ),
-                    Text('Font Size (${draft.fontSize.round()} pt)'),
-                    Slider(
-                      min: 12,
-                      max: 72,
-                      divisions: 15,
-                      value: draft.fontSize.clamp(12.0, 72.0),
-                      onChanged: (v) => setSheetState(
-                        () => draft = draft.copyWith(fontSize: v),
-                      ),
-                    ),
-                    SwitchListTile.adaptive(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Tiled Grid'),
-                      value: draft.tiled,
-                      activeTrackColor: tokens.brandPrimary,
-                      onChanged: (v) =>
-                          setSheetState(() => draft = draft.copyWith(tiled: v)),
-                    ),
-                    Row(
-                      children: [
-                        const Text('Color: '),
-                        const SizedBox(width: ScanItTokens.spaceSm),
-                        for (final hex in wmColors)
-                          Padding(
-                            padding: const EdgeInsets.only(
-                              right: ScanItTokens.spaceSm,
-                            ),
-                            child: InkResponse(
-                              onTap: () => setSheetState(
-                                () => draft = draft.copyWith(colorHex: hex),
-                              ),
-                              child: Container(
-                                width: 32,
-                                height: 32,
-                                decoration: BoxDecoration(
-                                  color: Color(hex),
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: draft.colorHex == hex
-                                        ? tokens.brandPrimary
-                                        : tokens.borderSubtle,
-                                    width: draft.colorHex == hex ? 3 : 1,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: ScanItTokens.spaceLg),
-                    SizedBox(
-                      height: ScanItTokens.minTouchTarget,
-                      child: FilledButton(
-                        onPressed: () {
-                          final finalText = textController.text.trim();
-                          Navigator.of(sheetCtx).pop(
-                            draft.copyWith(
-                              text: finalText.isEmpty
-                                  ? 'CONFIDENTIAL'
-                                  : finalText,
-                            ),
-                          );
-                        },
-                        child: const Text('Apply Watermark'),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
-      },
+      builder: (_) => _WatermarkConfigSheet(initial: _watermark),
     );
 
-    textController.dispose();
     if (updated == null || !mounted) return;
     _pushUndoSnapshot();
     setState(() => _watermark = updated);
@@ -994,7 +899,11 @@ class _DocumentEditorScreenState extends ConsumerState<DocumentEditorScreen> {
       final newId = const Uuid().v4();
       final outRel = vault.importedPdfRelPath(newId);
       final outFile = await vault.resolveFile(outRel);
-      await manip.mergePdfs(pdfPaths, outFile.path);
+      await manip.mergePdfs(
+        pdfPaths,
+        outFile.path,
+        useIsolate: widget.useIsolate,
+      );
       final bytes = await outFile.readAsBytes();
       final parsed = pdoc.PdfDocument.open(bytes);
       final now = DateTime.now();
@@ -1032,45 +941,10 @@ class _DocumentEditorScreenState extends ConsumerState<DocumentEditorScreen> {
       );
       return;
     }
-    final rangeController = TextEditingController(
-      text:
-          '1-${(_pageCount / 2).ceil()}, ${(_pageCount / 2).ceil() + 1}-$_pageCount',
-    );
     final raw = await showDialog<String>(
       context: context,
-      builder: (dialogCtx) {
-        return AlertDialog(
-          title: const Text('Split Document'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text('Enter 1-based page ranges (1–$_pageCount):'),
-              const SizedBox(height: ScanItTokens.spaceSm),
-              TextField(
-                controller: rangeController,
-                decoration: const InputDecoration(
-                  hintText: 'e.g., 1-2, 3-4',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogCtx).pop(),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () =>
-                  Navigator.of(dialogCtx).pop(rangeController.text.trim()),
-              child: const Text('Split'),
-            ),
-          ],
-        );
-      },
+      builder: (_) => _SplitDocumentDialog(pageCount: _pageCount),
     );
-    rangeController.dispose();
     if (raw == null || raw.isEmpty || !mounted) return;
 
     try {
@@ -1121,6 +995,7 @@ class _DocumentEditorScreenState extends ConsumerState<DocumentEditorScreen> {
         sourceFile.path,
         ranges,
         tempDir.path,
+        useIsolate: widget.useIsolate,
       );
       for (var i = 0; i < partFiles.length; i++) {
         final newId = const Uuid().v4();
@@ -1429,41 +1304,44 @@ class _DocumentEditorScreenState extends ConsumerState<DocumentEditorScreen> {
             scrollDirection: Axis.horizontal,
             child: Row(
               children: [
-                if (!_isImportedPdf)
-                  Padding(
-                    padding: const EdgeInsets.only(right: ScanItTokens.spaceSm),
-                    child: Semantics(
-                      label: 'Add page',
-                      button: true,
+                if (!_isImportedPdf) ...[
+                  if (widget.onAddPageRequested != null)
+                    Padding(
+                      padding: const EdgeInsets.only(
+                        right: ScanItTokens.spaceSm,
+                      ),
                       child: ActionChip(
-                        avatar: const Icon(Icons.add_photo_alternate_outlined),
-                        label: const Text('Add Page'),
-                        onPressed: _addPageFromGallery,
+                        avatar: const Icon(Icons.document_scanner_outlined),
+                        label: const Text('Scan Page'),
+                        onPressed: () async {
+                          await widget.onAddPageRequested!();
+                          if (mounted) await _loadDocument();
+                        },
                       ),
                     ),
+                  Padding(
+                    padding: const EdgeInsets.only(right: ScanItTokens.spaceSm),
+                    child: ActionChip(
+                      avatar: const Icon(Icons.add_photo_alternate_outlined),
+                      label: const Text('Import Image'),
+                      onPressed: _addPageFromGallery,
+                    ),
                   ),
+                ],
                 Padding(
                   padding: const EdgeInsets.only(right: ScanItTokens.spaceSm),
-                  child: Semantics(
-                    label: 'Merge PDFs',
-                    button: true,
-                    child: ActionChip(
-                      avatar: const Icon(Icons.merge_type),
-                      label: const Text('Merge PDFs'),
-                      onPressed: _openMergeModal,
-                    ),
+                  child: ActionChip(
+                    avatar: const Icon(Icons.merge_type),
+                    label: const Text('Merge PDFs'),
+                    onPressed: _openMergeModal,
                   ),
                 ),
                 Padding(
                   padding: const EdgeInsets.only(right: ScanItTokens.spaceSm),
-                  child: Semantics(
-                    label: 'Split PDF',
-                    button: true,
-                    child: ActionChip(
-                      avatar: const Icon(Icons.call_split),
-                      label: const Text('Split PDF'),
-                      onPressed: _openSplitDialog,
-                    ),
+                  child: ActionChip(
+                    avatar: const Icon(Icons.call_split),
+                    label: const Text('Split PDF'),
+                    onPressed: _openSplitDialog,
                   ),
                 ),
                 Padding(
@@ -1471,6 +1349,7 @@ class _DocumentEditorScreenState extends ConsumerState<DocumentEditorScreen> {
                   child: Semantics(
                     label: 'Configure watermark',
                     button: true,
+                    excludeSemantics: true,
                     child: ActionChip(
                       avatar: Icon(
                         Icons.branding_watermark_outlined,
@@ -1514,6 +1393,7 @@ class _DocumentEditorScreenState extends ConsumerState<DocumentEditorScreen> {
               final quarterTurns = _isImportedPdf
                   ? _pdfTransforms[index].quarterTurns
                   : _scanPages[index].enhancement.rotationQuarterTurns;
+              final previewTurns = _pendingPreviewTurns(index);
               final annCount = _annotationsByPage[index]?.length ?? 0;
               final isSelected = _selectedGridIndices.contains(index);
 
@@ -1576,7 +1456,7 @@ class _DocumentEditorScreenState extends ConsumerState<DocumentEditorScreen> {
                                 );
                               }
                               return RotatedBox(
-                                quarterTurns: quarterTurns,
+                                quarterTurns: previewTurns,
                                 child: Image.memory(
                                   snap.data!,
                                   fit: BoxFit.cover,
@@ -1623,9 +1503,10 @@ class _DocumentEditorScreenState extends ConsumerState<DocumentEditorScreen> {
                       ),
                       ReorderableDragStartListener(
                         index: index,
-                        child: const Padding(
-                          padding: EdgeInsets.all(8),
-                          child: Icon(Icons.drag_handle),
+                        child: const SizedBox(
+                          width: ScanItTokens.minTouchTarget,
+                          height: ScanItTokens.minTouchTarget,
+                          child: Center(child: Icon(Icons.drag_handle)),
                         ),
                       ),
                     ],
@@ -1642,11 +1523,13 @@ class _DocumentEditorScreenState extends ConsumerState<DocumentEditorScreen> {
   Widget _buildAnnotateTab(ScanItTokens tokens) {
     final maxIdx = math.max(0, _pageCount - 1);
     final safeIndex = _activePageIndex.clamp(0, maxIdx).toInt();
-    final quarterTurns = _pageCount == 0
-        ? 0
-        : (_isImportedPdf
-              ? _pdfTransforms[safeIndex].quarterTurns
-              : _scanPages[safeIndex].enhancement.rotationQuarterTurns);
+    final previewTurns = _pageCount == 0 ? 0 : _pendingPreviewTurns(safeIndex);
+    final double baseAspect = _pageCount == 0 || _isImportedPdf
+        ? 0.707
+        : (_scanPages[safeIndex].width > 0 && _scanPages[safeIndex].height > 0
+              ? _scanPages[safeIndex].width / _scanPages[safeIndex].height
+              : 0.707);
+    final visualAspect = previewTurns.isOdd ? (1.0 / baseAspect) : baseAspect;
     final pageAnnotations = _annotationsByPage[safeIndex] ?? const [];
 
     return Column(
@@ -1696,7 +1579,7 @@ class _DocumentEditorScreenState extends ConsumerState<DocumentEditorScreen> {
             alignment: Alignment.center,
             padding: const EdgeInsets.all(ScanItTokens.spaceLg),
             child: AspectRatio(
-              aspectRatio: quarterTurns.isOdd ? 1.414 : 0.707,
+              aspectRatio: visualAspect,
               child: Container(
                 decoration: BoxDecoration(
                   color: tokens.bgSurface,
@@ -1721,8 +1604,8 @@ class _DocumentEditorScreenState extends ConsumerState<DocumentEditorScreen> {
                           );
                         }
                         return RotatedBox(
-                          quarterTurns: quarterTurns,
-                          child: Image.memory(snap.data!, fit: BoxFit.contain),
+                          quarterTurns: previewTurns,
+                          child: Image.memory(snap.data!, fit: BoxFit.fill),
                         );
                       },
                     ),
@@ -1777,21 +1660,30 @@ class _DocumentEditorScreenState extends ConsumerState<DocumentEditorScreen> {
             child: Row(
               children: [
                 for (final hex in _annotationColors)
-                  Padding(
-                    padding: const EdgeInsets.only(right: ScanItTokens.spaceSm),
+                  Semantics(
+                    label: 'Annotation color 0x${hex.toRadixString(16)}',
+                    selected: _activeColorHex == hex,
+                    button: true,
                     child: InkResponse(
                       onTap: () => setState(() => _activeColorHex = hex),
-                      child: Container(
-                        width: 26,
-                        height: 26,
-                        decoration: BoxDecoration(
-                          color: Color(hex),
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: _activeColorHex == hex
-                                ? tokens.brandPrimary
-                                : tokens.borderSubtle,
-                            width: _activeColorHex == hex ? 2.5 : 1,
+                      radius: 24,
+                      child: SizedBox(
+                        width: ScanItTokens.minTouchTarget,
+                        height: ScanItTokens.minTouchTarget,
+                        child: Center(
+                          child: Container(
+                            width: 26,
+                            height: 26,
+                            decoration: BoxDecoration(
+                              color: Color(hex),
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: _activeColorHex == hex
+                                    ? tokens.brandPrimary
+                                    : tokens.borderSubtle,
+                                width: _activeColorHex == hex ? 2.5 : 1,
+                              ),
+                            ),
                           ),
                         ),
                       ),
@@ -1906,6 +1798,35 @@ class _DocumentEditorScreenState extends ConsumerState<DocumentEditorScreen> {
       ],
     );
   }
+
+  Future<ProcessedImageResult> _bakeRotationInline({
+    required String sourcePath,
+    required String outputPath,
+    required String thumbPath,
+    required int quarterTurns,
+  }) async {
+    final bytes = await File(sourcePath).readAsBytes();
+    final decoded = im.decodeImage(bytes);
+    if (decoded == null) {
+      return const ProcessedImageResult(width: 200, height: 280, byteSize: 0);
+    }
+    final turns = ((quarterTurns % 4) + 4) % 4;
+    final rotated = turns == 0
+        ? decoded
+        : im.copyRotate(decoded, angle: turns * 90);
+    final encoded = Uint8List.fromList(im.encodeJpg(rotated, quality: 90));
+    await File(outputPath).writeAsBytes(encoded, flush: true);
+    final thumb = rotated.width > 300
+        ? im.copyResize(rotated, width: 300)
+        : rotated;
+    await File(thumbPath)
+        .writeAsBytes(im.encodeJpg(thumb, quality: 80), flush: true);
+    return ProcessedImageResult(
+      width: rotated.width,
+      height: rotated.height,
+      byteSize: encoded.length,
+    );
+  }
 }
 
 class _ToolButton extends StatelessWidget {
@@ -1930,6 +1851,7 @@ class _ToolButton extends StatelessWidget {
         label: '$label tool',
         selected: selected,
         button: true,
+        excludeSemantics: true,
         child: InkWell(
           onTap: onTap,
           borderRadius: BorderRadius.circular(ScanItTokens.radiusSm),
@@ -2026,4 +1948,251 @@ class _WatermarkPreviewPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _WatermarkPreviewPainter oldDelegate) =>
       oldDelegate.config != config;
+}
+
+class _SplitDocumentDialog extends StatefulWidget {
+  const _SplitDocumentDialog({required this.pageCount});
+
+  final int pageCount;
+
+  @override
+  State<_SplitDocumentDialog> createState() => _SplitDocumentDialogState();
+}
+
+class _SplitDocumentDialogState extends State<_SplitDocumentDialog> {
+  late final TextEditingController _rangeController;
+
+  @override
+  void initState() {
+    super.initState();
+    final half = (widget.pageCount / 2).ceil();
+    _rangeController = TextEditingController(
+      text: '1-$half, ${half + 1}-${widget.pageCount}',
+    );
+  }
+
+  @override
+  void dispose() {
+    _rangeController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Split Document'),
+      content: SizedBox(
+        width: 400,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('Enter 1-based page ranges (1–${widget.pageCount}):'),
+              const SizedBox(height: ScanItTokens.spaceSm),
+              TextField(
+                controller: _rangeController,
+                decoration: const InputDecoration(
+                  hintText: 'e.g., 1-2, 3-4',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () =>
+              Navigator.of(context).pop(_rangeController.text.trim()),
+          child: const Text('Split'),
+        ),
+      ],
+    );
+  }
+}
+
+class _WatermarkConfigSheet extends StatefulWidget {
+  const _WatermarkConfigSheet({required this.initial});
+
+  final WatermarkConfig initial;
+
+  @override
+  State<_WatermarkConfigSheet> createState() => _WatermarkConfigSheetState();
+}
+
+class _WatermarkConfigSheetState extends State<_WatermarkConfigSheet> {
+  static const List<int> _wmColors = [
+    0xFF334155,
+    0xFF0B6B63,
+    0xFF1D4ED8,
+    0xFFB91C1C,
+  ];
+
+  late WatermarkConfig _draft;
+  late final TextEditingController _textController;
+
+  @override
+  void initState() {
+    super.initState();
+    _draft = widget.initial;
+    _textController = TextEditingController(text: _draft.text);
+  }
+
+  @override
+  void dispose() {
+    _textController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.scanItTokens;
+    final isUrdu = PdfManipulationService.containsArabicOrUrdu(
+      _textController.text,
+    );
+    return Padding(
+      padding: EdgeInsets.only(
+        left: ScanItTokens.spaceLg,
+        right: ScanItTokens.spaceLg,
+        top: ScanItTokens.spaceLg,
+        bottom: MediaQuery.of(context).viewInsets.bottom + ScanItTokens.spaceLg,
+      ),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Watermark Configuration',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ),
+                Semantics(
+                  label: 'Enable watermark',
+                  toggled: _draft.enabled,
+                  child: Switch.adaptive(
+                    value: _draft.enabled,
+                    activeTrackColor: tokens.brandPrimary,
+                    onChanged: (v) =>
+                        setState(() => _draft = _draft.copyWith(enabled: v)),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: ScanItTokens.spaceSm),
+            TextField(
+              controller: _textController,
+              textDirection: isUrdu ? TextDirection.rtl : TextDirection.ltr,
+              style: TextStyle(
+                fontFamily: isUrdu ? 'Noto Naskh Arabic' : 'Inter',
+              ),
+              decoration: const InputDecoration(
+                labelText: 'Watermark Text',
+                border: OutlineInputBorder(),
+              ),
+              onChanged: (val) =>
+                  setState(() => _draft = _draft.copyWith(text: val)),
+            ),
+            const SizedBox(height: ScanItTokens.spaceMd),
+            Text('Opacity (${(_draft.opacity * 100).round()}%)'),
+            Slider(
+              min: 0.05,
+              max: 0.80,
+              divisions: 15,
+              value: _draft.opacity.clamp(0.05, 0.80),
+              onChanged: (v) =>
+                  setState(() => _draft = _draft.copyWith(opacity: v)),
+            ),
+            Text('Angle (${_draft.angleDegrees.round()}°)'),
+            Slider(
+              min: -60,
+              max: 60,
+              divisions: 24,
+              value: _draft.angleDegrees.clamp(-60.0, 60.0),
+              onChanged: (v) =>
+                  setState(() => _draft = _draft.copyWith(angleDegrees: v)),
+            ),
+            Text('Font Size (${_draft.fontSize.round()} pt)'),
+            Slider(
+              min: 12,
+              max: 72,
+              divisions: 15,
+              value: _draft.fontSize.clamp(12.0, 72.0),
+              onChanged: (v) =>
+                  setState(() => _draft = _draft.copyWith(fontSize: v)),
+            ),
+            SwitchListTile.adaptive(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Tiled Grid'),
+              value: _draft.tiled,
+              activeTrackColor: tokens.brandPrimary,
+              onChanged: (v) =>
+                  setState(() => _draft = _draft.copyWith(tiled: v)),
+            ),
+            Row(
+              children: [
+                const Text('Color: '),
+                const SizedBox(width: ScanItTokens.spaceSm),
+                for (final hex in _wmColors)
+                  Semantics(
+                    label: 'Watermark color 0x${hex.toRadixString(16)}',
+                    selected: _draft.colorHex == hex,
+                    button: true,
+                    child: InkResponse(
+                      onTap: () => setState(
+                        () => _draft = _draft.copyWith(colorHex: hex),
+                      ),
+                      radius: 24,
+                      child: SizedBox(
+                        width: ScanItTokens.minTouchTarget,
+                        height: ScanItTokens.minTouchTarget,
+                        child: Center(
+                          child: Container(
+                            width: 28,
+                            height: 28,
+                            decoration: BoxDecoration(
+                              color: Color(hex),
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: _draft.colorHex == hex
+                                    ? tokens.brandPrimary
+                                    : tokens.borderSubtle,
+                                width: _draft.colorHex == hex ? 3 : 1,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: ScanItTokens.spaceLg),
+            SizedBox(
+              height: ScanItTokens.minTouchTarget,
+              child: FilledButton(
+                onPressed: () {
+                  final finalText = _textController.text.trim();
+                  Navigator.of(context).pop(
+                    _draft.copyWith(
+                      text: finalText.isEmpty ? 'CONFIDENTIAL' : finalText,
+                    ),
+                  );
+                },
+                child: const Text('Apply Watermark'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }

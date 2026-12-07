@@ -4,7 +4,6 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:arabic_reshaper/arabic_reshaper.dart';
-import 'package:bidi/bidi.dart' as bidi;
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
@@ -90,6 +89,22 @@ class _InjectOcrPayload {
   final PdfExportFontBundle fonts;
 }
 
+class _ExistingPdfAnnotatePayload {
+  const _ExistingPdfAnnotatePayload({
+    required this.sourcePdfBytes,
+    required this.annotations,
+    required this.watermark,
+    required this.signaturePngs,
+    required this.fonts,
+  });
+
+  final Uint8List sourcePdfBytes;
+  final Map<int, List<PageAnnotation>> annotations;
+  final WatermarkConfig? watermark;
+  final Map<String, Uint8List> signaturePngs;
+  final PdfExportFontBundle fonts;
+}
+
 /// Generates searchable PDFs from scanned pages and injects invisible Unicode
 /// OCR layers (`Tr 3`) onto existing PDFs inside a background `Isolate`.
 class PdfExportService {
@@ -110,6 +125,7 @@ class PdfExportService {
     Map<String, Uint8List> signaturePngs = const {},
     String? vaultRootPath,
     PdfExportOptions options = const PdfExportOptions(),
+    bool useIsolate = true,
   }) async {
     final resolvedImages = <String, Uint8List>{...?pageImages};
     if (vaultRootPath != null) {
@@ -136,6 +152,9 @@ class PdfExportService {
       options: options,
     );
 
+    if (!useIsolate) {
+      return _buildSearchablePdf(payload);
+    }
     return Isolate.run(() => _buildSearchablePdf(payload));
   }
 
@@ -150,6 +169,7 @@ class PdfExportService {
     Map<String, Uint8List> signaturePngs = const {},
     String? vaultRootPath,
     PdfExportOptions options = const PdfExportOptions(),
+    bool useIsolate = true,
   }) async {
     final bytes = await exportToBytes(
       document: document,
@@ -160,6 +180,7 @@ class PdfExportService {
       signaturePngs: signaturePngs,
       vaultRootPath: vaultRootPath,
       options: options,
+      useIsolate: useIsolate,
     );
     return _writeFileAtomic(outputPath, bytes);
   }
@@ -171,12 +192,16 @@ class PdfExportService {
     required Uint8List sourcePdfBytes,
     required Map<int, OcrPageResult> ocrByPageIndex,
     required PdfExportFontBundle fonts,
+    bool useIsolate = true,
   }) {
     final payload = _InjectOcrPayload(
       sourcePdfBytes: sourcePdfBytes,
       ocrByPageIndex: ocrByPageIndex,
       fonts: fonts,
     );
+    if (!useIsolate) {
+      return _injectOcrLayerInIsolate(payload);
+    }
     return Isolate.run(() => _injectOcrLayerInIsolate(payload));
   }
 
@@ -185,14 +210,39 @@ class PdfExportService {
     required String outputPath,
     required Map<int, OcrPageResult> ocrByPageIndex,
     required PdfExportFontBundle fonts,
+    bool useIsolate = true,
   }) async {
     final sourceBytes = await File(sourcePdfPath).readAsBytes();
     final updatedBytes = await injectOcrLayerToPdfBytes(
       sourcePdfBytes: sourceBytes,
       ocrByPageIndex: ocrByPageIndex,
       fonts: fonts,
+      useIsolate: useIsolate,
     );
     return _writeFileAtomic(outputPath, updatedBytes);
+  }
+
+  /// Flattens [annotations] and optional [watermark] onto existing PDF bytes
+  /// using `pdf_document` + `CosIncrementalUpdater`.
+  Future<Uint8List> applyAnnotationsAndWatermarkToPdfBytes({
+    required Uint8List sourcePdfBytes,
+    required Map<int, List<PageAnnotation>> annotations,
+    required PdfExportFontBundle fonts,
+    WatermarkConfig? watermark,
+    Map<String, Uint8List> signaturePngs = const {},
+    bool useIsolate = true,
+  }) {
+    final payload = _ExistingPdfAnnotatePayload(
+      sourcePdfBytes: sourcePdfBytes,
+      annotations: annotations,
+      watermark: watermark,
+      signaturePngs: signaturePngs,
+      fonts: fonts,
+    );
+    if (!useIsolate) {
+      return _applyAnnotationsAndWatermarkToPdf(payload);
+    }
+    return Isolate.run(() => _applyAnnotationsAndWatermarkToPdf(payload));
   }
 
   /// Returns true when [text] contains characters from Arabic/Urdu blocks.
@@ -212,12 +262,174 @@ class PdfExportService {
   /// Shapes logical Urdu/Arabic text for **visible** PDF rendering only
   /// (annotations and watermarks). Never apply this to `Tr 3` invisible OCR
   /// text layers.
+  ///
+  /// Reorders bidirectional runs on unshaped runes and applies `ArabicReshaper`
+  /// per RTL run before cluster reversal, avoiding `package:bidi`'s
+  /// `Normalization._compose` `RangeError` on ligatures such as Lam-Alef
+  /// (`U+FEFB`).
   static String shapeVisibleUrdu(String logicalText) {
     if (!containsArabicOrUrdu(logicalText)) return logicalText;
-    final reshaped = ArabicReshaper.instance.reshape(logicalText);
-    final visualCodes = bidi.logicalToVisual(reshaped);
-    return String.fromCharCodes(visualCodes);
+    return _reorderBidiRuns(logicalText, reshapeRtl: true);
   }
+
+  /// Prepares logical Unicode text for invisible `Tr 3` embedded-font PDF
+  /// streams using canonical `U+0600..U+06FF` codepoints (no `arabic_reshaper`
+  /// presentation forms) while preserving left-to-right digit order for ASCII,
+  /// Arabic-Indic (`U+0660..U+0669`), and Extended Arabic-Indic
+  /// (`U+06F0..U+06F9`) numerals.
+  static String invisibleStreamText(String logicalText) {
+    if (!containsArabicOrUrdu(logicalText)) return logicalText;
+    return _reorderBidiRuns(logicalText, reshapeRtl: false);
+  }
+}
+
+enum _BidiRunKind { ltr, rtl, neutral }
+
+bool _isRtlLetterRune(int rune) {
+  // Keep Arabic-Indic (U+0660..U+0669) and Extended Arabic-Indic
+  // (U+06F0..U+06F9) numerals LTR so digit sequences like "۱۲۳" are not
+  // reversed.
+  if ((rune >= 0x0660 && rune <= 0x0669) ||
+      (rune >= 0x06F0 && rune <= 0x06F9)) {
+    return false;
+  }
+  return (rune >= 0x0590 && rune <= 0x08FF) ||
+      (rune >= 0xFB1D && rune <= 0xFDFF) ||
+      (rune >= 0xFE70 && rune <= 0xFEFF);
+}
+
+bool _isLtrOrNumberRune(int rune) {
+  if ((rune >= 0x0030 && rune <= 0x0039) ||
+      (rune >= 0x0660 && rune <= 0x0669) ||
+      (rune >= 0x06F0 && rune <= 0x06F9)) {
+    return true;
+  }
+  return (rune >= 0x0041 && rune <= 0x005A) ||
+      (rune >= 0x0061 && rune <= 0x007A) ||
+      (rune >= 0x00C0 && rune <= 0x02AF) ||
+      (rune >= 0x0370 && rune <= 0x052F);
+}
+
+bool _isArabicCombiningMark(int rune) {
+  return (rune >= 0x0610 && rune <= 0x061A) ||
+      (rune >= 0x064B && rune <= 0x065F) ||
+      rune == 0x0670 ||
+      (rune >= 0x06D6 && rune <= 0x06ED);
+}
+
+String _reverseGraphemeClusters(String input) {
+  final runes = input.runes.toList(growable: false);
+  if (runes.length <= 1) return input;
+  final clusters = <String>[];
+  for (var i = 0; i < runes.length; i++) {
+    final buf = StringBuffer()..writeCharCode(runes[i]);
+    while (i + 1 < runes.length && _isArabicCombiningMark(runes[i + 1])) {
+      i++;
+      buf.writeCharCode(runes[i]);
+    }
+    clusters.add(buf.toString());
+  }
+  return clusters.reversed.join();
+}
+
+String _reorderBidiRuns(String text, {required bool reshapeRtl}) {
+  if (text.isEmpty) return text;
+  final lines = text.split('\n');
+  final outLines = <String>[];
+
+  for (final line in lines) {
+    if (line.isEmpty) {
+      outLines.add('');
+      continue;
+    }
+
+    var hasRtl = false;
+    var sawStrong = false;
+    var firstStrongIsRtl = false;
+
+    final runs = <({_BidiRunKind kind, String text})>[];
+    final buf = StringBuffer();
+    _BidiRunKind? currentKind;
+
+    void flush() {
+      if (currentKind == null || buf.isEmpty) return;
+      runs.add((kind: currentKind!, text: buf.toString()));
+      buf.clear();
+      currentKind = null;
+    }
+
+    for (final rune in line.runes) {
+      final _BidiRunKind kind;
+      if (_isRtlLetterRune(rune)) {
+        kind = _BidiRunKind.rtl;
+        hasRtl = true;
+        if (!sawStrong) {
+          sawStrong = true;
+          firstStrongIsRtl = true;
+        }
+      } else if (_isLtrOrNumberRune(rune)) {
+        kind = _BidiRunKind.ltr;
+        if (!sawStrong) {
+          sawStrong = true;
+          firstStrongIsRtl = false;
+        }
+      } else {
+        kind = _BidiRunKind.neutral;
+      }
+
+      if (currentKind != null && currentKind != kind) {
+        flush();
+      }
+      currentKind = kind;
+      buf.writeCharCode(rune);
+    }
+    flush();
+
+    if (!hasRtl) {
+      outLines.add(line);
+      continue;
+    }
+
+    // Coalesce neutral runs (spaces/punctuation) between two RTL runs so
+    // contextual shaping and visual reversal keep RTL phrases together without
+    // swallowing spaces adjacent to LTR/number runs.
+    final coalesced = <({_BidiRunKind kind, String text})>[];
+    for (var i = 0; i < runs.length; i++) {
+      final run = runs[i];
+      if (run.kind == _BidiRunKind.neutral &&
+          coalesced.isNotEmpty &&
+          coalesced.last.kind == _BidiRunKind.rtl &&
+          i + 1 < runs.length &&
+          runs[i + 1].kind == _BidiRunKind.rtl) {
+        final prev = coalesced.removeLast();
+        coalesced.add((
+          kind: _BidiRunKind.rtl,
+          text: '${prev.text}${run.text}${runs[i + 1].text}',
+        ));
+        i++;
+      } else {
+        coalesced.add(run);
+      }
+    }
+
+    final orderedRuns = firstStrongIsRtl
+        ? coalesced.reversed.toList(growable: false)
+        : coalesced;
+    final lineBuf = StringBuffer();
+    for (final run in orderedRuns) {
+      if (run.kind == _BidiRunKind.rtl) {
+        final processed = reshapeRtl
+            ? ArabicReshaper.instance.reshape(run.text)
+            : run.text;
+        lineBuf.write(_reverseGraphemeClusters(processed));
+      } else {
+        lineBuf.write(run.text);
+      }
+    }
+    outLines.add(lineBuf.toString());
+  }
+
+  return outLines.join('\n');
 }
 
 Future<Uint8List> _buildSearchablePdf(_BuildPdfPayload payload) async {
@@ -349,7 +561,7 @@ void _paintInvisibleOcrLayer({
     // presentation forms) so /ToUnicode emits canonical codepoints and
     // PdfTextExtractor reconstructs exact logical Unicode.
     final streamText = isUrdu
-        ? pdoc.pdfVisualText(text, pdoc.PdfTextDirection.auto)
+        ? PdfExportService.invisibleStreamText(text)
         : text;
     canvas.drawString(
       font,
@@ -373,9 +585,7 @@ void _paintInvisibleOcrLayer({
 
     final isUrdu = word.isRtl || PdfExportService.containsArabicOrUrdu(raw);
     final font = isUrdu ? notoFont : interFont;
-    final streamText = isUrdu
-        ? pdoc.pdfVisualText(raw, pdoc.PdfTextDirection.auto)
-        : raw;
+    final streamText = isUrdu ? PdfExportService.invisibleStreamText(raw) : raw;
     final fontSize = boxH.clamp(4.0, pageH);
     final metrics = font.stringMetrics(streamText) * fontSize;
     final scale = metrics.width > 0
@@ -586,8 +796,9 @@ Future<Uint8List> _injectOcrLayerInIsolate(_InjectOcrPayload payload) async {
 
     final page = doc.page(pageIndex);
     final box = page.cropBox;
-    final pageW = box.width;
-    final pageH = box.height;
+    final rot = ((page.rotation % 360) + 360) % 360;
+    final visualW = (rot == 90 || rot == 270) ? box.height : box.width;
+    final visualH = (rot == 90 || rot == 270) ? box.width : box.height;
 
     final resObj = page.dict['Resources'];
     final resolvedRes = resObj == null ? null : doc.cos.resolve(resObj);
@@ -635,6 +846,19 @@ Future<Uint8List> _injectOcrLayerInIsolate(_InjectOcrPayload payload) async {
     var usedNoto = false;
 
     final w = pdoc.ContentWriter()..save();
+    // Map visual (0..visualW, 0..visualH) origin bottom-left onto rotated
+    // page cropBox (exact inverse of PdfSearchService.transformPdfRectToNormalized).
+    switch (rot) {
+      case 90:
+        w.concatMatrix(0, 1, -1, 0, box.right, box.bottom);
+      case 180:
+        w.concatMatrix(-1, 0, 0, -1, box.right, box.top);
+      case 270:
+        w.concatMatrix(0, -1, 1, 0, box.left, box.top);
+      default:
+        w.concatMatrix(1, 0, 0, 1, box.left, box.bottom);
+    }
+
     final words = ocr.words.isNotEmpty
         ? ocr.words
         : [
@@ -661,15 +885,16 @@ Future<Uint8List> _injectOcrLayerInIsolate(_InjectOcrPayload payload) async {
         usedInter = true;
       }
 
-      final wordW = (word.right - word.left).clamp(0.001, 1.0) * pageW;
-      final wordH = (word.bottom - word.top).clamp(0.001, 1.0) * pageH;
-      final x = box.left + word.left.clamp(0.0, 1.0) * pageW;
-      final y = box.bottom + (1.0 - word.bottom.clamp(0.0, 1.0)) * pageH;
+      final wordW = (word.right - word.left).clamp(0.001, 1.0) * visualW;
+      final wordH = (word.bottom - word.top).clamp(0.001, 1.0) * visualH;
+      final x = word.left.clamp(0.0, 1.0) * visualW;
+      final y = (1.0 - word.bottom.clamp(0.0, 1.0)) * visualH;
 
       final streamText = isUrdu
-          ? pdoc.pdfVisualText(raw, pdoc.PdfTextDirection.auto)
+          ? PdfExportService.invisibleStreamText(raw)
           : raw;
-      final fontSize = wordH.clamp(4.0, pageH);
+      final fontSize = wordH.clamp(4.0, visualH);
+      final baselineY = y + fontSize * 0.25;
       final naturalW = font.measure(streamText, fontSize);
       final tz = naturalW > 0
           ? (wordW / naturalW * 100.0).clamp(10.0, 1000.0)
@@ -684,7 +909,7 @@ Future<Uint8List> _injectOcrLayerInIsolate(_InjectOcrPayload payload) async {
         ..op('Tr', [3])
         ..font(font.resourceName, fontSize)
         ..horizontalScale(tz)
-        ..textAt(x, y)
+        ..textAt(x, baselineY)
         ..showGlyphHex(hex)
         ..endText()
         ..endMarkedContent();
@@ -736,17 +961,343 @@ Future<Uint8List> _injectOcrLayerInIsolate(_InjectOcrPayload payload) async {
   return updater.hasChanges ? updater.save() : payload.sourcePdfBytes;
 }
 
+Future<Uint8List> _applyAnnotationsAndWatermarkToPdf(
+  _ExistingPdfAnnotatePayload payload,
+) async {
+  final doc = pdoc.PdfDocument.open(payload.sourcePdfBytes);
+  final updater = CosIncrementalUpdater(doc.cos);
+  final wm = payload.watermark;
+  final hasWatermark = wm != null && wm.enabled && wm.text.trim().isNotEmpty;
+
+  final pageIndices = <int>{
+    for (final entry in payload.annotations.entries)
+      if (entry.value.isNotEmpty) entry.key,
+    if (hasWatermark)
+      for (var i = 0; i < doc.pageCount; i++) i,
+  };
+  if (pageIndices.isEmpty) return payload.sourcePdfBytes;
+
+  for (final pageIndex in pageIndices) {
+    if (pageIndex < 0 || pageIndex >= doc.pageCount) continue;
+    final page = doc.page(pageIndex);
+    final pageAnns = payload.annotations[pageIndex] ?? const [];
+    if (pageAnns.isEmpty && !hasWatermark) continue;
+
+    final resObj = page.dict['Resources'];
+    final resolvedRes = resObj == null ? null : doc.cos.resolve(resObj);
+    final CosDictionary resDict;
+    if (resolvedRes is CosDictionary && resObj is! CosReference) {
+      resDict = resolvedRes;
+    } else {
+      resDict = CosDictionary({
+        if (resolvedRes is CosDictionary) ...resolvedRes.entries,
+        if (resolvedRes is! CosDictionary) ...page.resources.entries,
+      });
+      page.dict['Resources'] = resDict;
+    }
+
+    CosDictionary subDict(String key) {
+      final obj = resDict[key];
+      final existing = obj == null ? null : doc.cos.resolve(obj);
+      if (existing is CosDictionary && obj is! CosReference) {
+        return existing;
+      }
+      final copy = CosDictionary({
+        if (existing is CosDictionary) ...existing.entries,
+      });
+      resDict[key] = copy;
+      return copy;
+    }
+
+    String freeName(CosDictionary dict, String prefix) {
+      var idx = 0;
+      while (dict.containsKey('$prefix$idx')) {
+        idx++;
+      }
+      return '$prefix$idx';
+    }
+
+    final fontDict = subDict('Font');
+    final gsDict = subDict('ExtGState');
+    final xobjDict = subDict('XObject');
+
+    final inter = pdoc.PdfEmbeddedFont.parse(
+      payload.fonts.interRegularBytes,
+      resourceName: freeName(fontDict, 'WmInter'),
+    );
+    final noto = pdoc.PdfEmbeddedFont.parse(
+      payload.fonts.notoNaskhArabicBytes,
+      resourceName: freeName(fontDict, 'WmNoto'),
+    );
+    var usedInter = false;
+    var usedNoto = false;
+
+    final crop = page.cropBox;
+    final rot = ((page.rotation % 360) + 360) % 360;
+    final visualW = (rot == 90 || rot == 270) ? crop.height : crop.width;
+    final visualH = (rot == 90 || rot == 270) ? crop.width : crop.height;
+
+    final w = pdoc.ContentWriter()..save();
+    switch (rot) {
+      case 90:
+        w.concatMatrix(0, 1, -1, 0, crop.right, crop.bottom);
+      case 180:
+        w.concatMatrix(-1, 0, 0, -1, crop.right, crop.top);
+      case 270:
+        w.concatMatrix(0, -1, 1, 0, crop.left, crop.top);
+      default:
+        w.concatMatrix(1, 0, 0, 1, crop.left, crop.bottom);
+    }
+
+    String addAlpha(double opacity) {
+      final name = freeName(gsDict, 'WmGs');
+      final a = opacity.clamp(0.05, 1.0);
+      gsDict[name] = updater.addObject(
+        CosDictionary({
+          'Type': const CosName('ExtGState'),
+          'ca': CosReal(a),
+          'CA': CosReal(a),
+        }),
+      );
+      return name;
+    }
+
+    for (final ann in pageAnns) {
+      switch (ann) {
+        case HighlightAnnotation():
+          if (ann.rects.isEmpty) continue;
+          w
+            ..save()
+            ..extGState(addAlpha(ann.opacity))
+            ..fillColor(ann.colorHex & 0xFFFFFF);
+          for (final r in ann.rects) {
+            final rw = r.width * visualW;
+            final rh = r.height * visualH;
+            if (rw > 0 && rh > 0) {
+              w.rect(r.left * visualW, (1.0 - r.bottom) * visualH, rw, rh);
+            }
+          }
+          w
+            ..fill()
+            ..restore();
+        case InkAnnotation():
+          w
+            ..save()
+            ..roundLines()
+            ..strokeColor(ann.colorHex & 0xFFFFFF)
+            ..lineWidth(ann.strokeWidth.clamp(0.5, 24.0));
+          for (final stroke in ann.strokes) {
+            if (stroke.points.isEmpty) continue;
+            final f = stroke.points.first;
+            w.moveTo(f.x * visualW, (1.0 - f.y) * visualH);
+            if (stroke.points.length == 1) {
+              w.lineTo(f.x * visualW + 0.1, (1.0 - f.y) * visualH);
+            } else {
+              for (var i = 1; i < stroke.points.length; i++) {
+                final pt = stroke.points[i];
+                w.lineTo(pt.x * visualW, (1.0 - pt.y) * visualH);
+              }
+            }
+            w.stroke();
+          }
+          w.restore();
+        case TextAnnotation():
+          final text = ann.text;
+          if (text.trim().isEmpty) continue;
+          final isUrdu =
+              ann.isRtl || PdfExportService.containsArabicOrUrdu(text);
+          final font = isUrdu ? noto : inter;
+          if (isUrdu) {
+            usedNoto = true;
+          } else {
+            usedInter = true;
+          }
+          final display = isUrdu
+              ? PdfExportService.shapeVisibleUrdu(text)
+              : text;
+          final hex = font.encodeHex(display);
+          w
+            ..save()
+            ..beginActualText(text)
+            ..beginText()
+            ..font(font.resourceName, ann.fontSize.clamp(6.0, 96.0))
+            ..fillColor(ann.colorHex & 0xFFFFFF)
+            ..textAt(ann.x * visualW, (1.0 - ann.y) * visualH)
+            ..showGlyphHex(hex)
+            ..endText()
+            ..endMarkedContent()
+            ..restore();
+        case ShapeAnnotation():
+          final sx = ann.rect.left * visualW;
+          final sy = (1.0 - ann.rect.bottom) * visualH;
+          final sw = ann.rect.width * visualW;
+          final sh = ann.rect.height * visualH;
+          w
+            ..save()
+            ..roundLines()
+            ..strokeColor(ann.colorHex & 0xFFFFFF)
+            ..lineWidth(ann.strokeWidth.clamp(0.5, 24.0));
+          if (ann.shapeType == AnnotationShapeType.rectangle) {
+            w
+              ..rect(sx, sy, sw, sh)
+              ..stroke();
+          } else {
+            w
+              ..moveTo(sx, sy + sh)
+              ..lineTo(sx + sw, sy)
+              ..stroke();
+          }
+          w.restore();
+        case SignatureAnnotation():
+          final png = payload.signaturePngs[ann.signatureAssetId];
+          if (png == null || png.isEmpty) continue;
+          final img = pdoc.PdfEmbeddableImage.decode(png);
+          final sx = ann.rect.left * visualW;
+          final sy = (1.0 - ann.rect.bottom) * visualH;
+          final sw = ann.rect.width * visualW;
+          final sh = ann.rect.height * visualH;
+          if (sw > 0 && sh > 0) {
+            final imName = freeName(xobjDict, 'WmSig');
+            xobjDict[imName] = updater.addObject(
+              img.toXObject((s) => updater.addObject(s)),
+            );
+            w
+              ..save()
+              ..concatMatrix(sw, 0, 0, sh, sx, sy)
+              ..drawXObject(imName)
+              ..restore();
+          }
+      }
+    }
+
+    if (hasWatermark) {
+      final wmText = wm.text.trim();
+      final isUrdu = PdfExportService.containsArabicOrUrdu(wmText);
+      final font = isUrdu ? noto : inter;
+      if (isUrdu) {
+        usedNoto = true;
+      } else {
+        usedInter = true;
+      }
+      final display = isUrdu
+          ? PdfExportService.shapeVisibleUrdu(wmText)
+          : wmText;
+      final fontSize = wm.fontSize.clamp(8.0, 120.0);
+      final textW = font.measure(display, fontSize);
+      final gsName = addAlpha(wm.opacity);
+      final rad = wm.angleDegrees * math.pi / 180.0;
+      final cosA = math.cos(rad);
+      final sinA = math.sin(rad);
+      final rgb = wm.colorHex & 0xFFFFFF;
+      final hex = font.encodeHex(display);
+
+      void drawAt(double cx, double cy) {
+        w
+          ..save()
+          ..extGState(gsName)
+          ..concatMatrix(cosA, sinA, -sinA, cosA, cx, cy)
+          ..beginActualText(wmText)
+          ..beginText()
+          ..font(font.resourceName, fontSize)
+          ..fillColor(rgb)
+          ..textAt(-textW / 2, -fontSize / 4)
+          ..showGlyphHex(hex)
+          ..endText()
+          ..endMarkedContent()
+          ..restore();
+      }
+
+      if (wm.tiled) {
+        final stepX = math.max(textW * 1.6, 160.0);
+        final stepY = math.max(fontSize * 3.5, 140.0);
+        for (var cy = stepY * 0.5; cy < visualH; cy += stepY) {
+          for (var cx = stepX * 0.5; cx < visualW; cx += stepX) {
+            drawAt(cx, cy);
+          }
+        }
+      } else {
+        drawAt(visualW / 2, visualH / 2);
+      }
+    }
+
+    w.restore();
+
+    if (usedInter) {
+      fontDict.entries.addAll(inter.buildResource(updater.addObject).entries);
+    }
+    if (usedNoto) {
+      fontDict.entries.addAll(noto.buildResource(updater.addObject).entries);
+    }
+
+    final contentBytes = w.takeBytes();
+    final qOpenBytes = Uint8List.fromList('q\n'.codeUnits);
+    final qCloseBytes = Uint8List.fromList('Q\n'.codeUnits);
+    final existing = page.dict['Contents'];
+    final existingItems = switch (doc.cos.resolve(existing)) {
+      CosArray(:final items) => List<CosObject>.of(items),
+      CosStream() => <CosObject>[existing!],
+      _ => <CosObject>[],
+    };
+    page.dict['Contents'] = CosArray([
+      updater.addObject(
+        CosStream(
+          CosDictionary({'Length': CosInteger(qOpenBytes.length)}),
+          qOpenBytes,
+        ),
+      ),
+      ...existingItems,
+      updater.addObject(
+        CosStream(
+          CosDictionary({'Length': CosInteger(qCloseBytes.length)}),
+          qCloseBytes,
+        ),
+      ),
+      updater.addObject(
+        CosStream(
+          CosDictionary({'Length': CosInteger(contentBytes.length)}),
+          contentBytes,
+        ),
+      ),
+    ]);
+    updater.markChanged(page.dict);
+  }
+
+  return updater.hasChanges ? updater.save() : payload.sourcePdfBytes;
+}
+
+int _pdfTmpSeq = 0;
+
 Future<File> _writeFileAtomic(String outputPath, Uint8List bytes) async {
   final target = File(outputPath);
   await target.parent.create(recursive: true);
   final tmp = File(
-    '${target.path}.tmp.${DateTime.now().microsecondsSinceEpoch}',
+    '${target.path}.tmp.$pid.${_pdfTmpSeq++}.${DateTime.now().microsecondsSinceEpoch}',
   );
-  await tmp.writeAsBytes(bytes, flush: true);
-  if (target.existsSync()) {
-    await target.delete();
+  try {
+    await tmp.writeAsBytes(bytes, flush: true);
+    const maxAttempts = 8;
+    for (var attempt = 1; ; attempt++) {
+      try {
+        if (target.existsSync()) {
+          await target.delete();
+        }
+        return await tmp.rename(target.path);
+      } on FileSystemException catch (e) {
+        final code = e.osError?.errorCode;
+        if ((code != 5 && code != 32) || attempt >= maxAttempts) {
+          rethrow;
+        }
+        await Future<void>.delayed(Duration(milliseconds: 5 * attempt));
+      }
+    }
+  } catch (_) {
+    if (tmp.existsSync()) {
+      try {
+        await tmp.delete();
+      } catch (_) {}
+    }
+    rethrow;
   }
-  return tmp.rename(target.path);
 }
 
 String _joinPosix(String rootPath, String relPath) {

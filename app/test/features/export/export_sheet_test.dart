@@ -8,6 +8,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as im;
 import 'package:path/path.dart' as p;
+import 'package:pdf_document/pdf_document.dart' as pdoc;
+import 'package:pdf_graphics/pdf_graphics.dart' as pg;
 import 'package:scanit/core/models/models.dart';
 import 'package:scanit/core/storage/database_helper.dart';
 import 'package:scanit/core/storage/library_repository.dart';
@@ -34,6 +36,21 @@ PdfExportFontBundle _loadFontsFromDisk() {
       p.join(root, 'assets', 'fonts', 'NotoNaskhArabic-Regular.ttf'),
     ).readAsBytesSync(),
   );
+}
+
+Future<void> _pumpIoUntil(
+  WidgetTester tester,
+  bool Function() condition, {
+  int maxAttempts = 120,
+}) async {
+  for (var i = 0; i < maxAttempts; i++) {
+    await tester.pump(const Duration(milliseconds: 20));
+    if (condition()) return;
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 25)),
+    );
+  }
+  await tester.pump(const Duration(milliseconds: 20));
 }
 
 void main() {
@@ -127,7 +144,14 @@ void main() {
   tearDown(() async {
     await dbHelper.close();
     if (tempDir.existsSync()) {
-      await tempDir.delete(recursive: true);
+      for (var i = 0; i < 5; i++) {
+        try {
+          await tempDir.delete(recursive: true);
+          break;
+        } on FileSystemException {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        }
+      }
     }
   });
 
@@ -157,6 +181,7 @@ void main() {
             child: ExportSheet(
               documentId: 'doc1',
               fontLoader: () async => fonts,
+              useIsolate: false,
               shareHandler: (file, title) async {
                 shared.add(file);
               },
@@ -164,25 +189,31 @@ void main() {
           ),
         );
 
-        await tester.pumpAndSettle();
+        await _pumpIoUntil(
+          tester,
+          () => find.text('Export "Receipt 2026"').evaluate().isNotEmpty,
+        );
         expect(find.text('Export "Receipt 2026"'), findsOneWidget);
         expect(find.text('Searchable OCR PDF'), findsOneWidget);
 
         // Enable watermark toggle.
         await tester.tap(find.text('Add Watermark'));
-        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 50));
         expect(find.text('Watermark text'), findsOneWidget);
 
         // Tap Share (exports PDF and invokes shareHandler).
         await tester.tap(find.text('Share'));
-        await tester.pumpAndSettle();
+        await _pumpIoUntil(
+          tester,
+          () => find.textContaining('Saved to vault:').evaluate().isNotEmpty,
+        );
 
         expect(shared, hasLength(1));
         final outFile = shared.single;
         expect(outFile.existsSync(), isTrue);
         expect(outFile.path, endsWith('.pdf'));
-        final bytes = await outFile.readAsBytes();
-        expect(ascii.decode(bytes.sublist(0, 5)), '%PDF-');
+        final bytes = await tester.runAsync(() => outFile.readAsBytes());
+        expect(ascii.decode(bytes!.sublist(0, 5)), '%PDF-');
         expect(find.textContaining('Saved to vault:'), findsOneWidget);
       },
     );
@@ -192,32 +223,198 @@ void main() {
     ) async {
       await tester.pumpWidget(
         buildHarness(
-          child: ExportSheet(documentId: 'doc1', fontLoader: () async => fonts),
+          child: ExportSheet(
+            documentId: 'doc1',
+            fontLoader: () async => fonts,
+            useIsolate: false,
+          ),
         ),
       );
 
-      await tester.pumpAndSettle();
+      await _pumpIoUntil(
+        tester,
+        () => find.text('Export "Receipt 2026"').evaluate().isNotEmpty,
+      );
 
       await tester.tap(find.text('Export Word (.docx)'));
-      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 50));
       expect(find.text('Include Scan Images'), findsOneWidget);
 
       await tester.tap(find.text('Save'));
-      await tester.pumpAndSettle();
+      await _pumpIoUntil(
+        tester,
+        () => find.textContaining('Saved to vault:').evaluate().isNotEmpty,
+      );
 
       expect(find.textContaining('Saved to vault:'), findsOneWidget);
-      final exportsDir = Directory(
-        p.join((await vault.getVaultRoot()).path, 'exports'),
-      );
-      final files = exportsDir.listSync().whereType<File>().toList();
-      expect(files, hasLength(1));
-      expect(files.single.path, endsWith('.docx'));
+      final docxBytes = await tester.runAsync(() async {
+        final exportsDir = Directory(
+          p.join((await vault.getVaultRoot()).path, 'exports'),
+        );
+        final files = exportsDir.listSync().whereType<File>().toList();
+        expect(files, hasLength(1));
+        expect(files.single.path, endsWith('.docx'));
+        return files.single.readAsBytes();
+      });
 
-      final archive = ZipDecoder().decodeBytes(
-        await files.single.readAsBytes(),
-      );
+      final archive = ZipDecoder().decodeBytes(docxBytes!);
       expect(archive.findFile('word/document.xml'), isNotNull);
       expect(archive.findFile('word/media/page_1.jpg'), isNotNull);
     });
+
+    testWidgets(
+      'applies initialWatermark and exports importedPdf to watermarked PDF and DOCX',
+      (tester) async {
+        final now = DateTime.fromMillisecondsSinceEpoch(1700000000000);
+        await tester.runAsync(() async {
+          final seedDoc = ScanDocument(
+            id: 'seed',
+            title: 'Seed',
+            sourceType: DocumentSourceType.scan,
+            pageCount: 1,
+            byteSize: 256,
+            createdAt: now,
+            updatedAt: now,
+          );
+          const seedPage = ScanPage(
+            id: 'sp1',
+            documentId: 'seed',
+            pageIndex: 0,
+            originalRelPath: 'o.jpg',
+            processedRelPath: 'p.jpg',
+            thumbnailRelPath: 't.jpg',
+            width: 160,
+            height: 220,
+          );
+          final pdfBytes = await const PdfExportService().exportToBytes(
+            document: seedDoc,
+            pages: const [seedPage],
+            fonts: fonts,
+            ocrResults: {
+              'sp1': const OcrPageResult(
+                language: OcrLanguage.eng,
+                fullText: 'ImportedContract',
+                words: [
+                  OcrWordBox(
+                    text: 'ImportedContract',
+                    left: 0.1,
+                    top: 0.1,
+                    right: 0.6,
+                    bottom: 0.18,
+                    confidence: 98,
+                  ),
+                ],
+                durationMs: 40,
+              ),
+            },
+            pageImages: {'sp1': _makeSyntheticJpeg()},
+            useIsolate: false,
+          );
+
+          final pdfRel = vault.importedPdfRelPath('impDoc');
+          await vault.writeBytesAtomic(pdfRel, pdfBytes);
+
+          await repo.insertDocumentWithPages(
+            ScanDocument(
+              id: 'impDoc',
+              title: 'Imported Contract',
+              sourceType: DocumentSourceType.importedPdf,
+              importedPdfRelPath: pdfRel,
+              pageCount: 1,
+              byteSize: pdfBytes.length,
+              createdAt: now,
+              updatedAt: now,
+            ),
+            const [
+              ScanPage(
+                id: 'ip1',
+                documentId: 'impDoc',
+                pageIndex: 0,
+                originalRelPath: '',
+                processedRelPath: '',
+                thumbnailRelPath: '',
+                width: 160,
+                height: 220,
+              ),
+            ],
+          );
+        });
+
+        await tester.pumpWidget(
+          buildHarness(
+            child: ExportSheet(
+              documentId: 'impDoc',
+              initialWatermark: const WatermarkConfig(
+                enabled: true,
+                text: 'DRAFT_WM',
+                opacity: 0.25,
+                tiled: false,
+              ),
+              fontLoader: () async => fonts,
+              useIsolate: false,
+            ),
+          ),
+        );
+
+        await _pumpIoUntil(
+          tester,
+          () => find.text('Export "Imported Contract"').evaluate().isNotEmpty,
+        );
+        expect(find.text('DRAFT_WM'), findsOneWidget);
+
+        // Save watermarked PDF.
+        await tester.tap(find.text('Save'));
+        await _pumpIoUntil(
+          tester,
+          () => find.textContaining('Saved to vault:').evaluate().isNotEmpty,
+        );
+
+        final pdfBytesOut = await tester.runAsync(() async {
+          final exportsDir = Directory(
+            p.join((await vault.getVaultRoot()).path, 'exports'),
+          );
+          final pdfOut = exportsDir.listSync().whereType<File>().firstWhere(
+            (f) => f.path.endsWith('.pdf'),
+          );
+          return pdfOut.readAsBytes();
+        });
+        final reopened = pdoc.PdfDocument.open(pdfBytesOut!);
+        final extractedPdf = pg.PdfTextExtractor.extract(reopened, 0);
+        expect(extractedPdf.text, contains('ImportedContract'));
+        expect(extractedPdf.text, contains('DRAFT_WM'));
+
+        // Switch to DOCX and save from importedPdf.
+        await tester.tap(find.text('Export Word (.docx)'));
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.tap(find.text('Save'));
+        await _pumpIoUntil(
+          tester,
+          () => find
+              .byWidgetPredicate(
+                (w) =>
+                    w is Text &&
+                    (w.data ?? '').contains('Saved to vault:') &&
+                    (w.data ?? '').endsWith('.docx'),
+              )
+              .evaluate()
+              .isNotEmpty,
+        );
+
+        final docxBytesOut = await tester.runAsync(() async {
+          final exportsDir = Directory(
+            p.join((await vault.getVaultRoot()).path, 'exports'),
+          );
+          final docxOut = exportsDir.listSync().whereType<File>().firstWhere(
+            (f) => f.path.endsWith('.docx'),
+          );
+          return docxOut.readAsBytes();
+        });
+        final archive = ZipDecoder().decodeBytes(docxBytesOut!);
+        final docXml = utf8.decode(
+          archive.findFile('word/document.xml')!.content as List<int>,
+        );
+        expect(docXml, contains('ImportedContract'));
+      },
+    );
   });
 }

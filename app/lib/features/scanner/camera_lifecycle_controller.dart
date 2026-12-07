@@ -474,7 +474,14 @@ class CameraLifecycleController extends ChangeNotifier
     _state = CameraLifecycleState.disposed;
     _releaseReason = CameraReleaseReason.disposed;
     if (session != null) {
-      unawaited(session.dispose());
+      unawaited(() async {
+        try {
+          await session.stopImageStream();
+        } catch (_) {}
+        try {
+          await session.dispose();
+        } catch (_) {}
+      }());
     }
     super.dispose();
   }

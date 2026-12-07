@@ -81,7 +81,9 @@ class LibraryState {
 class LibraryController extends AsyncNotifier<LibraryState> {
   static const Uuid _uuid = Uuid();
 
-  LibraryState get _current => state.asData?.value ?? const LibraryState();
+  LibraryState get _current => ref.mounted
+      ? (state.asData?.value ?? const LibraryState())
+      : const LibraryState();
 
   @override
   FutureOr<LibraryState> build() {
@@ -90,18 +92,22 @@ class LibraryController extends AsyncNotifier<LibraryState> {
   }
 
   Future<LibraryState> _fetchState(LibraryState base) async {
+    if (!ref.mounted) return base;
     final repo = ref.read(libraryRepositoryProvider);
     final folders = await repo.listFolders();
+    if (!ref.mounted) return base;
     final folderDocs = await repo.listDocuments(
       folderId: base.selectedFolderId,
       sortOrder: base.sortOrder,
     );
+    if (!ref.mounted) return base;
 
     final int totalCount;
     if (base.selectedFolderId == null) {
       totalCount = folderDocs.length;
     } else {
       totalCount = (await repo.listDocuments()).length;
+      if (!ref.mounted) return base;
     }
 
     final normQuery = normalizeForSearch(base.searchQuery).trim();
@@ -137,40 +143,54 @@ class LibraryController extends AsyncNotifier<LibraryState> {
   }
 
   Future<void> refresh() async {
+    if (!ref.mounted) return;
     final next = await _fetchState(_current);
+    if (!ref.mounted) return;
     state = AsyncData(next);
   }
 
   Future<void> selectFolder(String? folderId) async {
+    if (!ref.mounted) return;
     final nextBase = _current.copyWith(
       selectedFolderId: folderId,
       clearSelectedFolderId: folderId == null,
       selectedDocumentIds: const {},
     );
-    state = AsyncData(await _fetchState(nextBase));
+    final next = await _fetchState(nextBase);
+    if (!ref.mounted) return;
+    state = AsyncData(next);
   }
 
   Future<void> setSearchQuery(String query) async {
+    if (!ref.mounted) return;
     final nextBase = _current.copyWith(searchQuery: query);
-    state = AsyncData(await _fetchState(nextBase));
+    final next = await _fetchState(nextBase);
+    if (!ref.mounted) return;
+    state = AsyncData(next);
   }
 
   Future<void> setSortOrder(DocumentSortOrder sortOrder) async {
+    if (!ref.mounted) return;
     final nextBase = _current.copyWith(sortOrder: sortOrder);
-    state = AsyncData(await _fetchState(nextBase));
+    final next = await _fetchState(nextBase);
+    if (!ref.mounted) return;
+    state = AsyncData(next);
   }
 
   void toggleViewMode() {
+    if (!ref.mounted) return;
     setGridView(!_current.isGridView);
   }
 
   void setGridView(bool isGrid) {
+    if (!ref.mounted) return;
     final curr = state.asData?.value;
     if (curr == null) return;
     state = AsyncData(curr.copyWith(isGridView: isGrid));
   }
 
   void setActiveDocument(String? documentId) {
+    if (!ref.mounted) return;
     final curr = state.asData?.value;
     if (curr == null) return;
     state = AsyncData(
@@ -182,6 +202,7 @@ class LibraryController extends AsyncNotifier<LibraryState> {
   }
 
   void toggleDocumentSelection(String documentId) {
+    if (!ref.mounted) return;
     final curr = state.asData?.value;
     if (curr == null) return;
     final next = Set<String>.from(curr.selectedDocumentIds);
@@ -192,6 +213,7 @@ class LibraryController extends AsyncNotifier<LibraryState> {
   }
 
   void selectAllVisible() {
+    if (!ref.mounted) return;
     final curr = state.asData?.value;
     if (curr == null) return;
     state = AsyncData(
@@ -202,6 +224,7 @@ class LibraryController extends AsyncNotifier<LibraryState> {
   }
 
   void clearSelection() {
+    if (!ref.mounted) return;
     final curr = state.asData?.value;
     if (curr == null) return;
     state = AsyncData(curr.copyWith(selectedDocumentIds: const {}));
@@ -221,56 +244,71 @@ class LibraryController extends AsyncNotifier<LibraryState> {
       updatedAt: now,
     );
     await ref.read(libraryRepositoryProvider).createFolder(folder);
+    if (!ref.mounted) return folder;
     await refresh();
     return folder;
   }
 
   Future<void> renameFolder(String folderId, String newName) async {
     final trimmed = newName.trim();
-    if (trimmed.isEmpty) return;
+    if (trimmed.isEmpty || !ref.mounted) return;
     await ref.read(libraryRepositoryProvider).renameFolder(folderId, trimmed);
+    if (!ref.mounted) return;
     await refresh();
   }
 
   Future<void> deleteFolder(String folderId) async {
+    if (!ref.mounted) return;
     await ref.read(libraryRepositoryProvider).deleteFolder(folderId);
+    if (!ref.mounted) return;
     final curr = _current;
     final cleared = curr.selectedFolderId == folderId
         ? curr.copyWith(clearSelectedFolderId: true)
         : curr;
-    state = AsyncData(await _fetchState(cleared));
+    final next = await _fetchState(cleared);
+    if (!ref.mounted) return;
+    state = AsyncData(next);
   }
 
   Future<void> renameDocument(String documentId, String newTitle) async {
     final trimmed = newTitle.trim();
-    if (trimmed.isEmpty) return;
+    if (trimmed.isEmpty || !ref.mounted) return;
     await ref
         .read(libraryRepositoryProvider)
         .renameDocument(documentId, trimmed);
+    if (!ref.mounted) return;
     await refresh();
   }
 
   Future<void> moveDocument(String documentId, String? folderId) async {
+    if (!ref.mounted) return;
     await ref
         .read(libraryRepositoryProvider)
         .moveDocumentToFolder(documentId, folderId);
+    if (!ref.mounted) return;
     await refresh();
   }
 
   Future<void> deleteDocument(String documentId) async {
+    if (!ref.mounted) return;
     await ref.read(libraryRepositoryProvider).deleteDocument(documentId);
+    if (!ref.mounted) return;
     await refresh();
   }
 
   Future<void> deleteSelectedDocuments() async {
+    if (!ref.mounted) return;
     final ids = _current.selectedDocumentIds.toList(growable: false);
     if (ids.isEmpty) return;
     final repo = ref.read(libraryRepositoryProvider);
     for (final id in ids) {
       await repo.deleteDocument(id);
+      if (!ref.mounted) return;
     }
     final cleared = _current.copyWith(selectedDocumentIds: const {});
-    state = AsyncData(await _fetchState(cleared));
+    final next = await _fetchState(cleared);
+    if (!ref.mounted) return;
+    state = AsyncData(next);
   }
 }
 

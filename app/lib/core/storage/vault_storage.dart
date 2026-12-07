@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -34,6 +35,8 @@ class VaultStorage {
   VaultStorage({this._rootDirOverride});
 
   static const String vaultDirName = 'scanit_vault';
+  static int _tmpSeq = 0;
+  static final Map<String, Future<void>> _pathLocks = {};
 
   final Directory? _rootDirOverride;
   Directory? _cachedVaultRoot;
@@ -52,10 +55,37 @@ class VaultStorage {
 
   /// Resolves a vault-relative POSIX path (`docs/...`) into an absolute [File].
   Future<File> resolveFile(String relPath) async {
+    final trimmed = relPath.trim();
+    if (trimmed.isEmpty || trimmed.contains(r'\')) {
+      throw ArgumentError.value(
+        relPath,
+        'relPath',
+        'Invalid vault relative path',
+      );
+    }
+    final parts = <String>[];
+    for (final segment in trimmed.split('/')) {
+      if (segment.isEmpty) continue;
+      if (segment == '.' || segment == '..') {
+        throw ArgumentError.value(
+          relPath,
+          'relPath',
+          'Path traversal segments are not allowed',
+        );
+      }
+      parts.add(segment);
+    }
+    if (parts.isEmpty) {
+      throw ArgumentError.value(
+        relPath,
+        'relPath',
+        'Path cannot be empty or vault root',
+      );
+    }
     final root = await getVaultRoot();
-    final parts = relPath.split('/').where((s) => s.isNotEmpty).toList();
-    final resolved = p.normalize(p.joinAll([root.path, ...parts]));
-    if (!p.isWithin(root.path, resolved) && resolved != root.path) {
+    final rootNormalized = p.normalize(root.path);
+    final resolved = p.normalize(p.joinAll([rootNormalized, ...parts]));
+    if (resolved == rootNormalized || !p.isWithin(rootNormalized, resolved)) {
       throw ArgumentError.value(relPath, 'relPath', 'Path escapes vault root');
     }
     return File(resolved);
@@ -83,32 +113,92 @@ class VaultStorage {
 
   String tempRelPath(String fileName) => 'temp/$fileName';
 
+  Future<T> _withPathLock<T>(
+    String targetPath,
+    Future<T> Function() action,
+  ) async {
+    final key = p.canonicalize(targetPath).toLowerCase();
+    final prev = _pathLocks[key];
+    final current = Completer<void>();
+    final tail = current.future;
+    _pathLocks[key] = tail;
+    if (prev != null) {
+      await prev.catchError((_) {});
+    }
+    try {
+      return await action();
+    } finally {
+      current.complete();
+      if (identical(_pathLocks[key], tail)) {
+        unawaited(_pathLocks.remove(key));
+      }
+    }
+  }
+
+  static bool _isTransientWindowsLockError(FileSystemException e) {
+    final code = e.osError?.errorCode;
+    return code == 5 || code == 32;
+  }
+
+  Future<File> _replaceFileWithRetry(File tmpFile, File target) async {
+    const maxAttempts = 8;
+    for (var attempt = 1; ; attempt++) {
+      try {
+        if (target.existsSync()) {
+          await target.delete();
+        }
+        return await tmpFile.rename(target.path);
+      } on FileSystemException catch (e) {
+        if (!_isTransientWindowsLockError(e) || attempt >= maxAttempts) {
+          rethrow;
+        }
+        await Future<void>.delayed(Duration(milliseconds: 5 * attempt));
+      }
+    }
+  }
+
   /// Atomically writes [bytes] to [relPath] via a temp file + rename.
   Future<File> writeBytesAtomic(String relPath, Uint8List bytes) async {
     final target = await resolveFile(relPath);
-    await target.parent.create(recursive: true);
-    final tmpFile = File(
-      '${target.path}.tmp.${DateTime.now().microsecondsSinceEpoch}',
-    );
-    await tmpFile.writeAsBytes(bytes, flush: true);
-    if (target.existsSync()) {
-      await target.delete();
-    }
-    return tmpFile.rename(target.path);
+    return _withPathLock(target.path, () async {
+      await target.parent.create(recursive: true);
+      final tmpFile = File(
+        '${target.path}.tmp.$pid.${_tmpSeq++}.${DateTime.now().microsecondsSinceEpoch}',
+      );
+      try {
+        await tmpFile.writeAsBytes(bytes, flush: true);
+        return await _replaceFileWithRetry(tmpFile, target);
+      } catch (_) {
+        if (tmpFile.existsSync()) {
+          try {
+            await tmpFile.delete();
+          } catch (_) {}
+        }
+        rethrow;
+      }
+    });
   }
 
   /// Atomically writes UTF-8 [content] to [relPath].
   Future<File> writeStringAtomic(String relPath, String content) async {
     final target = await resolveFile(relPath);
-    await target.parent.create(recursive: true);
-    final tmpFile = File(
-      '${target.path}.tmp.${DateTime.now().microsecondsSinceEpoch}',
-    );
-    await tmpFile.writeAsString(content, flush: true);
-    if (target.existsSync()) {
-      await target.delete();
-    }
-    return tmpFile.rename(target.path);
+    return _withPathLock(target.path, () async {
+      await target.parent.create(recursive: true);
+      final tmpFile = File(
+        '${target.path}.tmp.$pid.${_tmpSeq++}.${DateTime.now().microsecondsSinceEpoch}',
+      );
+      try {
+        await tmpFile.writeAsString(content, flush: true);
+        return await _replaceFileWithRetry(tmpFile, target);
+      } catch (_) {
+        if (tmpFile.existsSync()) {
+          try {
+            await tmpFile.delete();
+          } catch (_) {}
+        }
+        rethrow;
+      }
+    });
   }
 
   /// Copies a source file atomically into the vault at [destRelPath].
@@ -129,9 +219,21 @@ class VaultStorage {
   /// Deletes a single file inside the vault if it exists.
   Future<void> deleteRelativeFile(String relPath) async {
     final file = await resolveFile(relPath);
-    if (file.existsSync()) {
-      await file.delete();
-    }
+    await _withPathLock(file.path, () async {
+      const maxAttempts = 8;
+      for (var attempt = 1; ; attempt++) {
+        if (!file.existsSync()) return;
+        try {
+          await file.delete();
+          return;
+        } on FileSystemException catch (e) {
+          if (!_isTransientWindowsLockError(e) || attempt >= maxAttempts) {
+            rethrow;
+          }
+          await Future<void>.delayed(Duration(milliseconds: 5 * attempt));
+        }
+      }
+    });
   }
 
   /// Safely deletes regenerable temporary scratch files (`vault/temp/` and stale `.tmp.*`).

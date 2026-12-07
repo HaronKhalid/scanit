@@ -282,5 +282,58 @@ void main() {
       expect(rawPdf, contains('/ActualText'));
       expect(rawPdf, contains('062e064106cc06c1'));
     });
+
+    test('shapeVisibleUrdu and applyAnnotationsAndWatermark handle Lam-Alef ligatures without crashing', () async {
+      const samples = ['لا', 'لاہور', 'لاہور گھر ٹماٹر', 'پاکستان 2026'];
+      for (final text in samples) {
+        final shaped = PdfManipulationService.shapeVisibleUrdu(text);
+        expect(shaped, isNotEmpty);
+      }
+
+      final src = await _createSyntheticPdf(
+        p.join(tempDir.path, 'lam_alef_src.pdf'),
+        const ['Lam-Alef Base'],
+      );
+      final outPath = p.join(tempDir.path, 'lam_alef_out.pdf');
+
+      final annotations = <int, List<PageAnnotation>>{
+        0: [
+          for (var i = 0; i < samples.length; i++)
+            TextAnnotation(
+              id: 'ur_$i',
+              text: samples[i],
+              x: 0.2,
+              y: 0.2 + i * 0.1,
+              fontSize: 16,
+              colorHex: 0xFF0F172A,
+              isRtl: true,
+            ),
+        ],
+      };
+
+      const wm = WatermarkConfig(
+        enabled: true,
+        text: 'لاہور گھر ٹماٹر',
+        opacity: 0.25,
+        angleDegrees: -20,
+        fontSize: 28,
+      );
+
+      final outFile = await service.applyAnnotationsAndWatermark(
+        src.path,
+        annotations,
+        wm,
+        const {},
+        outPath,
+        latinFontBytes: latinFontBytes,
+        urduFontBytes: urduFontBytes,
+      );
+      final outBytes = await outFile.readAsBytes();
+      final doc = pdoc.PdfDocument.open(outBytes);
+      expect(doc.pageCount, 1);
+      final rawPdf = String.fromCharCodes(outBytes);
+      // Logical UTF-16BE codepoints for 'لا' (0644 0627) in /ActualText
+      expect(rawPdf, contains('06440627'));
+    });
   });
 }

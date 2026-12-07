@@ -58,6 +58,41 @@ void main() {
         () => vault.resolveFile('../escape.txt'),
         throwsArgumentError,
       );
+      await expectLater(() => vault.resolveFile(''), throwsArgumentError);
+      await expectLater(() => vault.resolveFile('/'), throwsArgumentError);
+      await expectLater(() => vault.resolveFile('.'), throwsArgumentError);
+      await expectLater(() => vault.resolveFile(r'a\b'), throwsArgumentError);
+    });
+
+    test('concurrent writeBytesAtomic writes never collide', () async {
+      final results = await Future.wait(
+        List.generate(20, (i) {
+          final rel = vault.tempRelPath('concurrent_$i.bin');
+          return vault.writeBytesAtomic(rel, Uint8List.fromList([i, i + 1]));
+        }),
+      );
+      expect(results.length, 20);
+      for (var i = 0; i < 20; i++) {
+        expect(results[i].existsSync(), isTrue);
+        expect(await results[i].readAsBytes(), [i, i + 1]);
+      }
+
+      // Also stress concurrent atomic writes to the exact same path
+      final sameRel = vault.tempRelPath('same_target.bin');
+      final sameResults = await Future.wait(
+        List.generate(
+          8,
+          (i) => vault.writeBytesAtomic(sameRel, Uint8List.fromList([42, i])),
+        ),
+      );
+      expect(sameResults.length, 8);
+      final finalFile = await vault.resolveFile(sameRel);
+      expect(finalFile.existsSync(), isTrue);
+      final leftovers = finalFile.parent
+          .listSync()
+          .where((e) => p.basename(e.path).contains('.tmp.'))
+          .toList();
+      expect(leftovers, isEmpty);
     });
 
     test('computes usage breakdown and clears only temp cache', () async {
@@ -186,13 +221,43 @@ void main() {
         expect(reordered.map((p) => p.id).toList(), ['p2', 'p1']);
         expect(reordered.map((p) => p.pageIndex).toList(), [0, 1]);
 
-        // Delete one page and verify re-indexing
+        // Delete one page and verify re-indexing and vault file cleanup
+        final p2OrigFile = await vault.writeBytesAtomic(
+          p2.originalRelPath,
+          Uint8List(16),
+        );
+        final p2ProcFile = await vault.writeBytesAtomic(
+          p2.processedRelPath,
+          Uint8List(16),
+        );
+        final p2ThumbFile = await vault.writeBytesAtomic(
+          p2.thumbnailRelPath,
+          Uint8List(16),
+        );
+        expect(p2OrigFile.existsSync(), isTrue);
+        expect(p2ProcFile.existsSync(), isTrue);
+        expect(p2ThumbFile.existsSync(), isTrue);
+
         await repo.deletePage('d1', 'p2');
         final afterDelete = await repo.getPagesForDocument('d1');
         expect(afterDelete.length, 1);
         expect(afterDelete.single.id, 'p1');
         expect(afterDelete.single.pageIndex, 0);
         expect((await repo.getDocument('d1'))?.pageCount, 1);
+        expect(p2OrigFile.existsSync(), isFalse);
+        expect(p2ProcFile.existsSync(), isFalse);
+        expect(p2ThumbFile.existsSync(), isFalse);
+
+        // Update document metadata without cascading-deleting remaining pages
+        final currentDoc = (await repo.getDocument('d1'))!;
+        await repo.updateDocument(
+          currentDoc.copyWith(title: 'Lease Agreement Updated'),
+        );
+        expect(
+          (await repo.getDocument('d1'))?.title,
+          'Lease Agreement Updated',
+        );
+        expect((await repo.getPagesForDocument('d1')).length, 1);
 
         // Delete document deletes SQLite rows and vault directory
         await repo.deleteDocument('d1');

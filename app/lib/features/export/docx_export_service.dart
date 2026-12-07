@@ -7,6 +7,8 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
+import 'package:pdf_document/pdf_document.dart' as pdoc;
+import 'package:pdf_graphics/pdf_graphics.dart' as pg;
 import 'package:xml/xml.dart';
 
 import '../../core/models/models.dart';
@@ -19,6 +21,7 @@ class _DocxBuildPayload {
     required this.ocrResults,
     required this.includeImages,
     required this.includeOcrText,
+    this.sourcePdfBytes,
   });
 
   final String title;
@@ -27,6 +30,7 @@ class _DocxBuildPayload {
   final Map<String, OcrPageResult> ocrResults;
   final bool includeImages;
   final bool includeOcrText;
+  final Uint8List? sourcePdfBytes;
 }
 
 /// Pure-Dart OOXML (`.docx`) builder running inside `Isolate.run(...)`.
@@ -34,14 +38,20 @@ class DocxExportService {
   const DocxExportService();
 
   /// Builds a `.docx` archive in memory inside a background `Isolate`.
+  ///
+  /// When [sourcePdfBytes] is provided (e.g. for `DocumentSourceType.importedPdf`),
+  /// page text is extracted via `PdfTextExtractor.extract` inside the worker
+  /// isolate and combined with any OCR text/images.
   Future<Uint8List> exportToBytes({
     required ScanDocument document,
     required List<ScanPage> pages,
     Map<String, OcrPageResult> ocrResults = const {},
     Map<String, Uint8List>? pageImages,
     String? vaultRootPath,
+    Uint8List? sourcePdfBytes,
     bool includeImages = true,
     bool includeOcrText = true,
+    bool useIsolate = true,
   }) async {
     final resolvedImages = <String, Uint8List>{...?pageImages};
     if (includeImages && vaultRootPath != null) {
@@ -58,6 +68,20 @@ class DocxExportService {
       }
     }
 
+    Uint8List? pdfBytes = sourcePdfBytes;
+    if (pdfBytes == null &&
+        document.sourceType == DocumentSourceType.importedPdf &&
+        vaultRootPath != null &&
+        document.importedPdfRelPath != null &&
+        document.importedPdfRelPath!.isNotEmpty) {
+      final pdfFile = File(
+        _joinPosix(vaultRootPath, document.importedPdfRelPath!),
+      );
+      if (pdfFile.existsSync()) {
+        pdfBytes = await pdfFile.readAsBytes();
+      }
+    }
+
     final payload = _DocxBuildPayload(
       title: document.title,
       pages: pages,
@@ -65,8 +89,12 @@ class DocxExportService {
       ocrResults: ocrResults,
       includeImages: includeImages,
       includeOcrText: includeOcrText,
+      sourcePdfBytes: pdfBytes,
     );
 
+    if (!useIsolate) {
+      return _buildDocxArchive(payload);
+    }
     return Isolate.run(() => _buildDocxArchive(payload));
   }
 
@@ -78,8 +106,10 @@ class DocxExportService {
     Map<String, OcrPageResult> ocrResults = const {},
     Map<String, Uint8List>? pageImages,
     String? vaultRootPath,
+    Uint8List? sourcePdfBytes,
     bool includeImages = true,
     bool includeOcrText = true,
+    bool useIsolate = true,
   }) async {
     final bytes = await exportToBytes(
       document: document,
@@ -87,8 +117,10 @@ class DocxExportService {
       ocrResults: ocrResults,
       pageImages: pageImages,
       vaultRootPath: vaultRootPath,
+      sourcePdfBytes: sourcePdfBytes,
       includeImages: includeImages,
       includeOcrText: includeOcrText,
+      useIsolate: useIsolate,
     );
     return _writeFileAtomic(outputPath, bytes);
   }
@@ -129,6 +161,23 @@ class _PageMediaEntry {
 Uint8List _buildDocxArchive(_DocxBuildPayload payload) {
   const maxWidthEmu = 5734050; // ~6.27 inches (A4 printable width)
   const maxHeightEmu = 8229600; // 9.0 inches
+
+  final pdfDoc = payload.sourcePdfBytes != null
+      ? pdoc.PdfDocument.open(payload.sourcePdfBytes!)
+      : null;
+  final totalPages = payload.pages.isNotEmpty
+      ? payload.pages.length
+      : (pdfDoc?.pageCount ?? 0);
+
+  final extractedPdfTexts = <int, String>{};
+  if (pdfDoc != null && payload.includeOcrText) {
+    for (var i = 0; i < pdfDoc.pageCount; i++) {
+      final text = pg.PdfTextExtractor.extract(pdfDoc, i).text.trim();
+      if (text.isNotEmpty) {
+        extractedPdfTexts[i] = text;
+      }
+    }
+  }
 
   final mediaByPageIndex = <int, _PageMediaEntry>{};
   for (var i = 0; i < payload.pages.length; i++) {
@@ -177,7 +226,12 @@ Uint8List _buildDocxArchive(_DocxBuildPayload payload) {
   addXmlFile('word/styles.xml', _buildStylesXml());
   addXmlFile(
     'word/document.xml',
-    _buildDocumentXml(payload: payload, mediaByPageIndex: mediaByPageIndex),
+    _buildDocumentXml(
+      payload: payload,
+      totalPages: totalPages,
+      mediaByPageIndex: mediaByPageIndex,
+      extractedPdfTexts: extractedPdfTexts,
+    ),
   );
 
   for (final media in mediaByPageIndex.values) {
@@ -382,7 +436,9 @@ String _buildStylesXml() {
 
 String _buildDocumentXml({
   required _DocxBuildPayload payload,
+  required int totalPages,
   required Map<int, _PageMediaEntry> mediaByPageIndex,
+  required Map<int, String> extractedPdfTexts,
 }) {
   final b = XmlBuilder();
   b.processing('xml', 'version="1.0" encoding="UTF-8" standalone="yes"');
@@ -413,18 +469,21 @@ String _buildDocumentXml({
       b.element(
         'w:body',
         nest: () {
-          for (var i = 0; i < payload.pages.length; i++) {
-            final page = payload.pages[i];
+          for (var i = 0; i < totalPages; i++) {
+            final page = i < payload.pages.length ? payload.pages[i] : null;
             final media = mediaByPageIndex[i];
             if (media != null) {
               _writeImageParagraph(b, media);
             }
 
             if (payload.includeOcrText) {
-              final ocr = payload.ocrResults[page.id];
-              final rawText = (ocr?.fullText.trim().isNotEmpty ?? false)
+              final ocr = page != null ? payload.ocrResults[page.id] : null;
+              final ocrText = (ocr?.fullText.trim().isNotEmpty ?? false)
                   ? ocr!.fullText.trim()
-                  : page.ocrPlainText.trim();
+                  : (page?.ocrPlainText.trim() ?? '');
+              final pdfPageIndex = page?.pageIndex ?? i;
+              final pdfText = extractedPdfTexts[pdfPageIndex] ?? '';
+              final rawText = ocrText.isNotEmpty ? ocrText : pdfText;
 
               if (rawText.isNotEmpty) {
                 final lines = rawText.split(RegExp(r'\r?\n'));
@@ -441,7 +500,7 @@ String _buildDocumentXml({
               }
             }
 
-            if (i < payload.pages.length - 1) {
+            if (i < totalPages - 1) {
               b.element(
                 'w:p',
                 nest: () {
@@ -670,17 +729,39 @@ void _writeTextParagraph(XmlBuilder b, String text, {required bool isRtl}) {
   );
 }
 
+int _docxTmpSeq = 0;
+
 Future<File> _writeFileAtomic(String outputPath, Uint8List bytes) async {
   final target = File(outputPath);
   await target.parent.create(recursive: true);
   final tmp = File(
-    '${target.path}.tmp.${DateTime.now().microsecondsSinceEpoch}',
+    '${target.path}.tmp.$pid.${_docxTmpSeq++}.${DateTime.now().microsecondsSinceEpoch}',
   );
-  await tmp.writeAsBytes(bytes, flush: true);
-  if (target.existsSync()) {
-    await target.delete();
+  try {
+    await tmp.writeAsBytes(bytes, flush: true);
+    const maxAttempts = 8;
+    for (var attempt = 1; ; attempt++) {
+      try {
+        if (target.existsSync()) {
+          await target.delete();
+        }
+        return await tmp.rename(target.path);
+      } on FileSystemException catch (e) {
+        final code = e.osError?.errorCode;
+        if ((code != 5 && code != 32) || attempt >= maxAttempts) {
+          rethrow;
+        }
+        await Future<void>.delayed(Duration(milliseconds: 5 * attempt));
+      }
+    }
+  } catch (_) {
+    if (tmp.existsSync()) {
+      try {
+        await tmp.delete();
+      } catch (_) {}
+    }
+    rethrow;
   }
-  return tmp.rename(target.path);
 }
 
 String _joinPosix(String rootPath, String relPath) {

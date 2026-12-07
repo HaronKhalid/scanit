@@ -146,6 +146,51 @@ void main() {
       expect(dist(quad!.topRight, const NormPoint(0.84, 0.20)), lessThan(0.06));
     });
 
+    test(
+      'rowStride: 0 falls back to packed stride for lumaY8 and rgba8888',
+      () async {
+        const w = 240;
+        const h = 180;
+        final scene = buildSkewedQuadScene(width: w, height: h);
+        final packedY = Uint8List(w * h);
+        final packedRgba = Uint8List(w * h * 4);
+        for (var y = 0; y < h; y++) {
+          for (var x = 0; x < w; x++) {
+            final px = scene.getPixel(x, y);
+            packedY[y * w + x] = (0.299 * px.r + 0.587 * px.g + 0.114 * px.b)
+                .round();
+            final idx = (y * w + x) * 4;
+            packedRgba[idx] = px.r.toInt();
+            packedRgba[idx + 1] = px.g.toInt();
+            packedRgba[idx + 2] = px.b.toInt();
+            packedRgba[idx + 3] = 255;
+          }
+        }
+
+        final qY = await detectDocumentQuad(
+          packedY,
+          width: w,
+          height: h,
+          rowStride: 0,
+          format: ImageBufferFormat.lumaY8,
+        );
+        final qRgba = await detectDocumentQuad(
+          packedRgba,
+          width: w,
+          height: h,
+          rowStride: 0,
+          format: ImageBufferFormat.rgba8888,
+        );
+        expect(qY, isNotNull);
+        expect(qRgba, isNotNull);
+        expect(dist(qY!.topLeft, const NormPoint(0.18, 0.14)), lessThan(0.06));
+        expect(
+          dist(qRgba!.topLeft, const NormPoint(0.18, 0.14)),
+          lessThan(0.06),
+        );
+      },
+    );
+
     test('returns null for blank frame or tiny <12% quad', () async {
       final blank = img.Image(width: 240, height: 180, numChannels: 3);
       img.fill(blank, color: img.ColorRgb8(40, 45, 50));
@@ -387,7 +432,7 @@ void main() {
               shadowRemoval: false,
               brightness: 0.25,
               contrast: 1.4,
-              fineSkewDegrees: 0.5,
+              fineSkewDegrees: 0.0,
             ),
           ),
         );
@@ -395,6 +440,71 @@ void main() {
         final out = img.decodeJpg(await File(outPath).readAsBytes())!;
         // Brightened gray background with contrast > 1 should exceed 220.
         expect(out.getPixel(150, 10).r, greaterThan(215));
+
+        // Verify +6 deg tilted lines were counter-rotated back to horizontal:
+        // middle line centered at y=110 should have dark ink at same row on left & right.
+        int minInkYAtX(int x) {
+          var bestY = -1;
+          num minLum = 999;
+          for (var y = 90; y <= 130; y++) {
+            final lum = out.getPixel(x, y).r;
+            if (lum < minLum) {
+              minLum = lum;
+              bestY = y;
+            }
+          }
+          return bestY;
+        }
+
+        final leftLineY = minInkYAtX(60);
+        final rightLineY = minInkYAtX(240);
+        expect((leftLineY - rightLineY).abs(), lessThanOrEqualTo(2));
+        expect(out.getPixel(60, leftLineY).r, lessThan(80));
+        expect(out.getPixel(240, rightLineY).r, lessThan(80));
+      },
+    );
+
+    test(
+      'blank white and faint bright pages stay white across all presets',
+      () async {
+        for (final bg in [255, 235]) {
+          final blank = img.Image(width: 160, height: 200, numChannels: 3);
+          img.fill(blank, color: img.ColorRgb8(bg, bg, bg));
+          final srcPath = p.join(tempDir.path, 'blank_$bg.png');
+          await File(srcPath).writeAsBytes(img.encodePng(blank));
+
+          for (final preset in FilterPreset.values) {
+            final outPath = p.join(
+              tempDir.path,
+              'blank_${bg}_${preset.name}.jpg',
+            );
+            final thumbPath = p.join(
+              tempDir.path,
+              'blank_${bg}_${preset.name}_t.jpg',
+            );
+            await processPageInIsolate(
+              ProcessPageRequest(
+                sourcePath: srcPath,
+                outputPath: outPath,
+                thumbPath: thumbPath,
+                params: EnhancementParams(
+                  filter: preset,
+                  autoDeskew: false,
+                  shadowRemoval: preset != FilterPreset.original,
+                ),
+              ),
+            );
+            final out = img.decodeJpg(await File(outPath).readAsBytes())!;
+            final center = out.getPixel(80, 100);
+            expect(
+              center.r,
+              greaterThanOrEqualTo(
+                preset == FilterPreset.original ? bg - 2 : 240,
+              ),
+              reason: 'bg=$bg preset=${preset.name} turned dark (${center.r})',
+            );
+          }
+        }
       },
     );
   });

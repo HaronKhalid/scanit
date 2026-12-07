@@ -15,21 +15,40 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 Future<void> _pumpAsyncIo(
   WidgetTester tester, {
-  int steps = 12,
+  int steps = 150,
   bool waitForSpinner = false,
+  Finder? waitForFinder,
+  Finder? waitForMissing,
 }) async {
   for (var i = 0; i < steps; i++) {
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 20)),
     );
     await tester.pump(const Duration(milliseconds: 30));
-    if (waitForSpinner &&
-        i >= 2 &&
-        find.byType(CircularProgressIndicator).evaluate().isEmpty) {
+    final spinnerGone =
+        !waitForSpinner ||
+        find.byType(CircularProgressIndicator).evaluate().isEmpty;
+    final finderReady =
+        waitForFinder == null || waitForFinder.evaluate().isNotEmpty;
+    final missingGone =
+        waitForMissing == null || waitForMissing.evaluate().isEmpty;
+    if (i >= 1 && spinnerGone && finderReady && missingGone) {
       break;
     }
   }
   await tester.pump(const Duration(milliseconds: 200));
+}
+
+Future<void> _deleteDirSafely(Directory dir) async {
+  if (!dir.existsSync()) return;
+  for (var attempt = 0; attempt < 5; attempt++) {
+    try {
+      await dir.delete(recursive: true);
+      return;
+    } on PathAccessException {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+  }
 }
 
 void main() {
@@ -46,16 +65,22 @@ void main() {
       factory: databaseFactoryFfi,
       dbPathOverride: p.join(tempDir.path, 'test_scanit.db'),
     );
+    await dbHelper.database;
     vault = VaultStorage(rootDirOverride: tempDir);
     repo = LibraryRepository(dbHelper: dbHelper, vaultStorage: vault);
   });
 
   tearDown(() async {
     await dbHelper.close();
-    if (tempDir.existsSync()) {
-      await tempDir.delete(recursive: true);
-    }
+    await _deleteDirSafely(tempDir);
   });
+
+  void registerCleanup(WidgetTester tester) {
+    addTearDown(() async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    });
+  }
 
   Widget buildHarness({Widget? child}) {
     return ProviderScope(
@@ -120,9 +145,14 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
+    registerCleanup(tester);
 
     await tester.pumpWidget(buildHarness());
-    await _pumpAsyncIo(tester, waitForSpinner: true);
+    await _pumpAsyncIo(
+      tester,
+      waitForSpinner: true,
+      waitForFinder: find.text('No documents yet'),
+    );
 
     expect(find.text('ScanIt'), findsOneWidget);
     expect(find.text('No documents yet'), findsOneWidget);
@@ -136,10 +166,15 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
+      registerCleanup(tester);
 
       await tester.runAsync(seedSampleDocs);
       await tester.pumpWidget(buildHarness());
-      await _pumpAsyncIo(tester, waitForSpinner: true);
+      await _pumpAsyncIo(
+        tester,
+        waitForSpinner: true,
+        waitForFinder: find.text('Monthly Utility Bill'),
+      );
 
       // Quick inspector is hidden on phone (<600dp)
       expect(find.byKey(const Key('library_quick_inspector')), findsNothing);
@@ -152,34 +187,50 @@ void main() {
       expect(find.text('OCR'), findsOneWidget);
 
       // Filter by folder
-      await tester.tap(find.text('Invoices'));
-      await _pumpAsyncIo(tester);
+      final invoicesChip = find.text('Invoices');
+      await tester.ensureVisible(invoicesChip);
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.tap(invoicesChip);
+      await _pumpAsyncIo(tester, waitForMissing: find.text('Rental Contract'));
       expect(find.text('Monthly Utility Bill'), findsOneWidget);
       expect(find.text('Rental Contract'), findsNothing);
 
       // Back to All
-      await tester.tap(find.text('All (2)'));
-      await _pumpAsyncIo(tester);
+      final allChip = find.text('All (2)');
+      await tester.ensureVisible(allChip);
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.tap(allChip);
+      await _pumpAsyncIo(tester, waitForFinder: find.text('Rental Contract'));
       expect(find.text('Rental Contract'), findsOneWidget);
 
       // Search filters live
       await tester.enterText(find.byType(TextField), 'Rental');
-      await _pumpAsyncIo(tester);
+      await _pumpAsyncIo(
+        tester,
+        waitForMissing: find.text('Monthly Utility Bill'),
+      );
       expect(find.text('Rental Contract'), findsOneWidget);
       expect(find.text('Monthly Utility Bill'), findsNothing);
 
       // Clear search
       await tester.tap(find.byIcon(Icons.clear));
-      await _pumpAsyncIo(tester);
+      await _pumpAsyncIo(
+        tester,
+        waitForFinder: find.text('Monthly Utility Bill'),
+      );
       expect(find.text('Monthly Utility Bill'), findsOneWidget);
 
-      // Toggle to list view
+      // Toggle to list view (and ensure zero overflow in list mode)
       await tester.tap(find.byIcon(Icons.view_list_outlined));
       await tester.pump(const Duration(milliseconds: 250));
       expect(find.byIcon(Icons.grid_view_outlined), findsOneWidget);
+      expect(tester.takeException(), isNull);
 
-      // Create folder via + New Folder chip
-      await tester.tap(find.text('+ New Folder'));
+      // Create folder via + New Folder chip (scroll chip strip if needed)
+      final newFolderChip = find.text('+ New Folder');
+      await tester.ensureVisible(newFolderChip);
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.tap(newFolderChip);
       await tester.pump(const Duration(milliseconds: 300));
       await tester.enterText(
         find.descendant(
@@ -189,7 +240,7 @@ void main() {
         'Passports',
       );
       await tester.tap(find.text('Save'));
-      await _pumpAsyncIo(tester);
+      await _pumpAsyncIo(tester, waitForFinder: find.text('Passports'));
       expect(find.text('Passports'), findsOneWidget);
     },
   );
@@ -201,10 +252,15 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
+    registerCleanup(tester);
 
     await tester.runAsync(seedSampleDocs);
     await tester.pumpWidget(buildHarness());
-    await _pumpAsyncIo(tester, waitForSpinner: true);
+    await _pumpAsyncIo(
+      tester,
+      waitForSpinner: true,
+      waitForFinder: find.byKey(const Key('library_quick_inspector')),
+    );
 
     final inspector = find.byKey(const Key('library_quick_inspector'));
     expect(inspector, findsOneWidget);

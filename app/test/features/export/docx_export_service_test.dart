@@ -1,11 +1,14 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as im;
+import 'package:path/path.dart' as p;
 import 'package:scanit/core/models/models.dart';
 import 'package:scanit/features/export/docx_export_service.dart';
+import 'package:scanit/features/export/pdf_export_service.dart';
 import 'package:xml/xml.dart';
 
 Uint8List _makeJpeg({int width = 200, int height = 300}) {
@@ -172,5 +175,118 @@ void main() {
         expect(urPara2.findAllElements('w:rtl'), isNotEmpty);
       },
     );
+
+    test('extracts text from importedPdf sourcePdfBytes when page OCR/images are empty', () async {
+      final root = Directory.current.path;
+      final fonts = PdfExportFontBundle(
+        interRegularBytes: File(
+          p.join(root, 'assets', 'fonts', 'Inter-Regular.ttf'),
+        ).readAsBytesSync(),
+        notoNaskhArabicBytes: File(
+          p.join(root, 'assets', 'fonts', 'NotoNaskhArabic-Regular.ttf'),
+        ).readAsBytesSync(),
+      );
+      final now = DateTime.fromMillisecondsSinceEpoch(1700000000000);
+      final sourceDoc = ScanDocument(
+        id: 'src',
+        title: 'Source',
+        sourceType: DocumentSourceType.scan,
+        pageCount: 1,
+        byteSize: 256,
+        createdAt: now,
+        updatedAt: now,
+      );
+      const sourcePage = ScanPage(
+        id: 'sp1',
+        documentId: 'src',
+        pageIndex: 0,
+        originalRelPath: 'o.jpg',
+        processedRelPath: 'p.jpg',
+        thumbnailRelPath: 't.jpg',
+        width: 200,
+        height: 280,
+      );
+      final pdfBytes = await const PdfExportService().exportToBytes(
+        document: sourceDoc,
+        pages: const [sourcePage],
+        fonts: fonts,
+        ocrResults: {
+          'sp1': const OcrPageResult(
+            language: OcrLanguage.engUrd,
+            fullText: 'Imported Title\nلاہور',
+            words: [
+              OcrWordBox(
+                text: 'Imported',
+                left: 0.1,
+                top: 0.1,
+                right: 0.35,
+                bottom: 0.16,
+                confidence: 95,
+              ),
+              OcrWordBox(
+                text: 'Title',
+                left: 0.38,
+                top: 0.1,
+                right: 0.55,
+                bottom: 0.16,
+                confidence: 95,
+              ),
+              OcrWordBox(
+                text: 'لاہور',
+                left: 0.5,
+                top: 0.25,
+                right: 0.8,
+                bottom: 0.32,
+                confidence: 95,
+                isRtl: true,
+              ),
+            ],
+            durationMs: 50,
+          ),
+        },
+        pageImages: {'sp1': _makeJpeg()},
+      );
+
+      final importedDoc = ScanDocument(
+        id: 'imp-1',
+        title: 'Imported PDF',
+        sourceType: DocumentSourceType.importedPdf,
+        importedPdfRelPath: 'docs/imp-1/source.pdf',
+        pageCount: 1,
+        byteSize: pdfBytes.length,
+        createdAt: now,
+        updatedAt: now,
+      );
+      const importedPage = ScanPage(
+        id: 'ip1',
+        documentId: 'imp-1',
+        pageIndex: 0,
+        originalRelPath: '',
+        processedRelPath: '',
+        thumbnailRelPath: '',
+        width: 200,
+        height: 280,
+      );
+
+      final docxBytes = await service.exportToBytes(
+        document: importedDoc,
+        pages: const [importedPage],
+        sourcePdfBytes: pdfBytes,
+      );
+
+      final archive = ZipDecoder().decodeBytes(docxBytes);
+      final docXml = utf8.decode(
+        archive.findFile('word/document.xml')!.content as List<int>,
+      );
+      final parsed = XmlDocument.parse(docXml);
+      final paragraphs = parsed.findAllElements('w:p').toList();
+      expect(docXml, contains('Imported Title'));
+      expect(docXml, contains('لاہور'));
+      final urPara = paragraphs.firstWhere(
+        (para) => para.innerText.contains('لاہور'),
+      );
+      expect(urPara.findAllElements('w:bidi'), isNotEmpty);
+      expect(urPara.findAllElements('w:rtl'), isNotEmpty);
+    });
   });
 }

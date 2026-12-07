@@ -56,7 +56,19 @@ Future<QuadPoints?> detectDocumentQuad(
   int? height,
   int? rowStride,
   ImageBufferFormat format = ImageBufferFormat.encoded,
+  bool useIsolate = true,
 }) {
+  if (!useIsolate) {
+    return Future<QuadPoints?>.value(
+      _detectDocumentQuadSync(
+        bytes,
+        width: width,
+        height: height,
+        rowStride: rowStride,
+        format: format,
+      ),
+    );
+  }
   return Isolate.run(
     () => _detectDocumentQuadSync(
       bytes,
@@ -70,7 +82,13 @@ Future<QuadPoints?> detectDocumentQuad(
 
 /// Runs the full non-destructive enhancement pipeline inside a background [Isolate]
 /// and atomically writes the processed JPEG and 300px thumbnail to disk.
-Future<ProcessedImageResult> processPageInIsolate(ProcessPageRequest request) {
+Future<ProcessedImageResult> processPageInIsolate(
+  ProcessPageRequest request, {
+  bool useIsolate = true,
+}) {
+  if (!useIsolate) {
+    return Future<ProcessedImageResult>.value(_processPageSync(request));
+  }
   return Isolate.run(() => _processPageSync(request));
 }
 
@@ -179,7 +197,9 @@ _LumaPlane? _extractDownscaledLuma(
       if (width == null || height == null || width <= 0 || height <= 0) {
         return null;
       }
-      final stride = rowStride ?? (width * 4);
+      final stride = (rowStride == null || rowStride <= 0)
+          ? (width * 4)
+          : rowStride;
       if (stride < width * 4 ||
           bytes.length < (height - 1) * stride + width * 4) {
         return null;
@@ -209,7 +229,7 @@ _LumaPlane? _extractDownscaledLuma(
       if (width == null || height == null || width <= 0 || height <= 0) {
         return null;
       }
-      final stride = rowStride ?? width;
+      final stride = (rowStride == null || rowStride <= 0) ? width : rowStride;
       if (stride < width || bytes.length < (height - 1) * stride + width) {
         return null;
       }
@@ -787,7 +807,7 @@ ProcessedImageResult _processPageSync(ProcessPageRequest request) {
   // 3. Auto-deskew + fine skew rotation.
   var skewDegrees = request.params.fineSkewDegrees;
   if (request.params.autoDeskew) {
-    skewDegrees += _estimateSkewDegrees(current);
+    skewDegrees -= _estimateSkewDegrees(current);
   }
   if (skewDegrees.abs() >= 0.25) {
     current = _rotateWithEdgeSafeWhiteFill(current, skewDegrees);
@@ -852,17 +872,42 @@ ProcessedImageResult _processPageSync(ProcessPageRequest request) {
   );
 }
 
+int _tmpFileCounter = 0;
+
 void _writeFileAtomicSync(String path, Uint8List bytes) {
   final target = File(path);
   target.parent.createSync(recursive: true);
+  final seq = _tmpFileCounter++;
   final tmp = File(
-    '${target.path}.tmp.${DateTime.now().microsecondsSinceEpoch}',
+    '${target.path}.tmp.${pid}_${DateTime.now().microsecondsSinceEpoch}_$seq',
   );
   tmp.writeAsBytesSync(bytes, flush: true);
-  if (target.existsSync()) {
-    target.deleteSync();
+  try {
+    const maxAttempts = 8;
+    for (var attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        if (target.existsSync()) {
+          target.deleteSync();
+        }
+        tmp.renameSync(target.path);
+        return;
+      } on FileSystemException catch (e) {
+        final code = e.osError?.errorCode;
+        final isSharingOrAccess = code == 5 || code == 32;
+        if (!isSharingOrAccess || attempt == maxAttempts) {
+          rethrow;
+        }
+        sleep(Duration(milliseconds: 5 * attempt));
+      }
+    }
+  } catch (_) {
+    if (tmp.existsSync()) {
+      try {
+        tmp.deleteSync();
+      } catch (_) {}
+    }
+    rethrow;
   }
-  tmp.renameSync(target.path);
 }
 
 img.Image _warpPerspective(img.Image src, QuadPoints quad) {
@@ -1370,12 +1415,19 @@ img.Image _applyColorDocument(img.Image src) {
     return 255;
   }
 
-  final rLo = percentile(histR, 0.02);
-  final rHi = math.max(rLo + 16, percentile(histR, 0.98));
-  final gLo = percentile(histG, 0.02);
-  final gHi = math.max(gLo + 16, percentile(histG, 0.98));
-  final bLo = percentile(histB, 0.02);
-  final bHi = math.max(bLo + 16, percentile(histB, 0.98));
+  (int lo, int hi) safeBounds(Int32List hist) {
+    final p2 = percentile(hist, 0.02);
+    final p98 = percentile(hist, 0.98);
+    // Avoid mapping solid white or sparse bright pages to black.
+    if (p98 - p2 < 16 || p2 >= 180) {
+      return (0, math.max(128, p98));
+    }
+    return (p2, p98);
+  }
+
+  final (rLo, rHi) = safeBounds(histR);
+  final (gLo, gHi) = safeBounds(histG);
+  final (bLo, bHi) = safeBounds(histB);
 
   final out = img.Image(width: w, height: h, numChannels: 3);
   const satBoost = 1.20;
@@ -1444,9 +1496,18 @@ img.Image _applyMagicDocument(img.Image src) {
     return 255;
   }
 
-  final blackPt = lumPercentile(0.03).toDouble();
-  final whitePt = math.max(blackPt + 32.0, lumPercentile(0.88).toDouble());
-  final invRange = 255.0 / (whitePt - blackPt);
+  final p3 = lumPercentile(0.03);
+  final p88 = lumPercentile(0.88);
+  final double blackPt;
+  final double whitePt;
+  if (p88 - p3 < 24 || p3 >= 175) {
+    blackPt = 0.0;
+    whitePt = p88 >= 180 ? math.max(200.0, p88.toDouble()) : 255.0;
+  } else {
+    blackPt = p3.toDouble();
+    whitePt = p88.toDouble();
+  }
+  final invRange = 255.0 / math.max(1.0, whitePt - blackPt);
 
   // First pass: paper-whitening & contrast stretch.
   final stretched = img.Image(width: w, height: h, numChannels: 3);

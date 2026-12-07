@@ -129,14 +129,20 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                             key: const Key('library_quick_inspector'),
                             document: activeDoc,
                             folders: libState.folders,
-                            onRead: () => context.push(
-                              ScanItRoutes.readerPath(activeDoc.id),
+                            onRead: () => unawaited(
+                              _pushAndRefresh(
+                                ScanItRoutes.readerPath(activeDoc.id),
+                              ),
                             ),
-                            onEdit: () => context.push(
-                              ScanItRoutes.editorPath(activeDoc.id),
+                            onEdit: () => unawaited(
+                              _pushAndRefresh(
+                                ScanItRoutes.editorPath(activeDoc.id),
+                              ),
                             ),
-                            onOcr: () => context.push(
-                              ScanItRoutes.ocrPath(activeDoc.id),
+                            onOcr: () => unawaited(
+                              _pushAndRefresh(
+                                ScanItRoutes.ocrPath(activeDoc.id),
+                              ),
                             ),
                             onShare: () => _shareOrExport(activeDoc),
                           ),
@@ -305,53 +311,57 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
 
     return SizedBox(
       height: 52,
-      child: ListView(
+      child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: ScanItTokens.spaceLg),
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(right: ScanItTokens.spaceSm),
-            child: ChoiceChip(
-              label: Text('${l10n.folderAll} (${libState.totalDocumentCount})'),
-              selected: libState.selectedFolderId == null,
-              selectedColor: tokens.brandPrimary,
-              labelStyle: TextStyle(
-                color: libState.selectedFolderId == null
-                    ? tokens.onBrandPrimary
-                    : tokens.textPrimary,
-                fontWeight: FontWeight.w600,
-              ),
-              checkmarkColor: tokens.onBrandPrimary,
-              onSelected: (_) => unawaited(controller.selectFolder(null)),
-            ),
-          ),
-          for (final folder in libState.folders)
+        child: Row(
+          children: [
             Padding(
               padding: const EdgeInsets.only(right: ScanItTokens.spaceSm),
-              child: GestureDetector(
-                onLongPress: () => _showFolderOptionsSheet(folder),
-                child: ChoiceChip(
-                  label: Text(folder.name),
-                  selected: libState.selectedFolderId == folder.id,
-                  selectedColor: tokens.brandPrimary,
-                  labelStyle: TextStyle(
-                    color: libState.selectedFolderId == folder.id
-                        ? tokens.onBrandPrimary
-                        : tokens.textPrimary,
-                    fontWeight: FontWeight.w600,
-                  ),
-                  checkmarkColor: tokens.onBrandPrimary,
-                  onSelected: (_) =>
-                      unawaited(controller.selectFolder(folder.id)),
+              child: ChoiceChip(
+                label: Text(
+                  '${l10n.folderAll} (${libState.totalDocumentCount})',
                 ),
+                selected: libState.selectedFolderId == null,
+                selectedColor: tokens.brandPrimary,
+                labelStyle: TextStyle(
+                  color: libState.selectedFolderId == null
+                      ? tokens.onBrandPrimary
+                      : tokens.textPrimary,
+                  fontWeight: FontWeight.w600,
+                ),
+                checkmarkColor: tokens.onBrandPrimary,
+                onSelected: (_) => unawaited(controller.selectFolder(null)),
               ),
             ),
-          ActionChip(
-            avatar: const Icon(Icons.create_new_folder_outlined, size: 18),
-            label: Text('+ ${l10n.newFolder}'),
-            onPressed: _showCreateFolderDialog,
-          ),
-        ],
+            for (final folder in libState.folders)
+              Padding(
+                padding: const EdgeInsets.only(right: ScanItTokens.spaceSm),
+                child: GestureDetector(
+                  onLongPress: () => _showFolderOptionsSheet(folder),
+                  child: ChoiceChip(
+                    label: Text(folder.name),
+                    selected: libState.selectedFolderId == folder.id,
+                    selectedColor: tokens.brandPrimary,
+                    labelStyle: TextStyle(
+                      color: libState.selectedFolderId == folder.id
+                          ? tokens.onBrandPrimary
+                          : tokens.textPrimary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    checkmarkColor: tokens.onBrandPrimary,
+                    onSelected: (_) =>
+                        unawaited(controller.selectFolder(folder.id)),
+                  ),
+                ),
+              ),
+            ActionChip(
+              avatar: const Icon(Icons.create_new_folder_outlined, size: 18),
+              label: Text('+ ${l10n.newFolder}'),
+              onPressed: _showCreateFolderDialog,
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -367,16 +377,20 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
         horizontal: ScanItTokens.spaceLg,
         vertical: ScanItTokens.spaceXs,
       ),
-      child: Row(
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: ScanItTokens.spaceSm,
+        runSpacing: ScanItTokens.spaceXs,
         children: [
           Text(
             l10n.documentCount(libState.documents.length),
             style: Theme.of(context).textTheme.bodyMedium
                 ?.copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
           ),
-          const Spacer(),
           DropdownButtonHideUnderline(
             child: DropdownButton<DocumentSortOrder>(
+              isDense: true,
               value: libState.sortOrder,
               borderRadius: BorderRadius.circular(ScanItTokens.radiusMd),
               icon: const Icon(Icons.sort, size: 20),
@@ -444,7 +458,8 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
         title: l10n.emptyLibraryTitle,
         subtitle: l10n.emptyLibrarySubtitle,
         primaryLabel: l10n.actionScanDocument,
-        onPrimaryPressed: () => context.push(ScanItRoutes.scanner),
+        onPrimaryPressed: () =>
+            unawaited(_pushAndRefresh(ScanItRoutes.scanner)),
         secondaryLabel: l10n.actionImportFile,
         onSecondaryPressed: _handleImport,
       );
@@ -511,6 +526,12 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     );
   }
 
+  Future<void> _pushAndRefresh(String route) async {
+    await context.push(route);
+    if (!mounted) return;
+    await ref.read(libraryControllerProvider.notifier).refresh();
+  }
+
   void _onDocumentTap(
     ScanDocument doc,
     LibraryState libState, {
@@ -525,17 +546,18 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
       controller.setActiveDocument(doc.id);
       return;
     }
-    context.push(ScanItRoutes.readerPath(doc.id));
+    unawaited(_pushAndRefresh(ScanItRoutes.readerPath(doc.id)));
   }
 
   Future<void> _handleImport() async {
     if (widget.onImportDocument != null) {
       await widget.onImportDocument!(context);
+      if (!mounted) return;
       await ref.read(libraryControllerProvider.notifier).refresh();
       return;
     }
     if (!mounted) return;
-    await context.push(ScanItRoutes.scanner);
+    await _pushAndRefresh(ScanItRoutes.scanner);
   }
 
   Future<void> _handleDocumentAction(
@@ -548,9 +570,9 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
       case _DocMenuAction.move:
         await _showMoveDocumentDialog(doc);
       case _DocMenuAction.ocr:
-        if (mounted) await context.push(ScanItRoutes.ocrPath(doc.id));
+        if (mounted) await _pushAndRefresh(ScanItRoutes.ocrPath(doc.id));
       case _DocMenuAction.edit:
-        if (mounted) await context.push(ScanItRoutes.editorPath(doc.id));
+        if (mounted) await _pushAndRefresh(ScanItRoutes.editorPath(doc.id));
       case _DocMenuAction.exportPdf:
         await _shareOrExport(doc, format: 'pdf');
       case _DocMenuAction.exportDocx:
@@ -605,11 +627,14 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
         .toList(growable: false);
     if (widget.onMergeDocuments != null) {
       await widget.onMergeDocuments!(selectedDocs);
-      ref.read(libraryControllerProvider.notifier).clearSelection();
+      if (!mounted) return;
+      final notifier = ref.read(libraryControllerProvider.notifier);
+      notifier.clearSelection();
+      await notifier.refresh();
       return;
     }
     if (selectedDocs.isNotEmpty && mounted) {
-      await context.push(ScanItRoutes.editorPath(selectedDocs.first.id));
+      await _pushAndRefresh(ScanItRoutes.editorPath(selectedDocs.first.id));
     }
   }
 
@@ -1041,9 +1066,13 @@ class _DocumentListTile extends StatelessWidget {
                     const SizedBox(height: ScanItTokens.spaceXs),
                     Row(
                       children: [
-                        Text(
-                          _formatDocumentMeta(context, document),
-                          style: Theme.of(context).textTheme.bodySmall,
+                        Flexible(
+                          child: Text(
+                            _formatDocumentMeta(context, document),
+                            style: Theme.of(context).textTheme.bodySmall,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                         const SizedBox(width: ScanItTokens.spaceSm),
                         _BadgePill(

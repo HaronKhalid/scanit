@@ -15,6 +15,7 @@ import 'package:scanit/core/storage/vault_storage.dart';
 import 'package:scanit/core/theme/scanit_tokens.dart';
 import 'package:scanit/core/utils/lru_memory_cache.dart';
 import 'package:scanit/core/utils/perf_tracer.dart';
+import 'package:scanit/features/enhancement/image_pipeline.dart';
 import 'package:scanit/l10n/app_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -97,7 +98,14 @@ void main() {
   tearDown(() async {
     await dbHelper.close();
     if (tempDir.existsSync()) {
-      await tempDir.delete(recursive: true);
+      for (var attempt = 0; attempt < 3; attempt++) {
+        try {
+          await tempDir.delete(recursive: true);
+          break;
+        } on FileSystemException {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        }
+      }
     }
   });
 
@@ -120,11 +128,18 @@ void main() {
         await tester.pumpWidget(buildTestApp());
         await tester.pump();
         bootStopwatch.stop();
+        debugPrint(
+          'BENCHMARK_COLD_START_FIRST_FRAME_MS=${bootStopwatch.elapsedMilliseconds}',
+        );
 
         expect(find.byType(MaterialApp), findsOneWidget);
         expect(find.text('ScanIt'), findsOneWidget);
         expect(bootStopwatch.elapsedMilliseconds, lessThan(2000));
         expect(tester.takeException(), isNull);
+
+        await tester.pumpAndSettle();
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
       },
     );
 
@@ -343,6 +358,12 @@ void main() {
       await tester.pumpWidget(buildTestApp());
       await tester.pumpAndSettle();
 
+      // Warm up both routes so debug-JIT compilation does not skew steady-state frames.
+      await tester.tap(find.text('Settings'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Library'));
+      await tester.pumpAndSettle();
+
       final avgMs = await PerfTracer.traceAsync(
         'e2e_frame_build_avg',
         () => _measureAverageFrameBuildMs(
@@ -358,8 +379,76 @@ void main() {
         ),
       );
 
+      debugPrint('BENCHMARK_FRAME_BUILD_AVG_MS=${avgMs.toStringAsFixed(3)}');
       expect(avgMs, lessThan(16.67));
       expect(PerfTracer.samples, isNotEmpty);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    });
+
+    test('Isolate CV pipeline benchmarks on deterministic fixtures', () async {
+      final enFile = File(p.join(fixturesDir.path, 'sample_english_doc.png'));
+      final urFile = File(p.join(fixturesDir.path, 'sample_urdu_doc.png'));
+      final quadFile = File(p.join(fixturesDir.path, 'sample_skewed_quad.png'));
+
+      final quadBytes = await quadFile.readAsBytes();
+      final detectSw = Stopwatch()..start();
+      final detectedQuad = await detectDocumentQuad(quadBytes);
+      detectSw.stop();
+      expect(detectedQuad, isNotNull);
+      debugPrint(
+        'BENCHMARK_DETECT_QUAD_SKEWED_MS=${detectSw.elapsedMilliseconds}',
+      );
+
+      final outDir = Directory(p.join(tempDir.path, 'cv_bench'))
+        ..createSync(recursive: true);
+
+      final enSw = Stopwatch()..start();
+      final enRes = await processPageInIsolate(
+        ProcessPageRequest(
+          sourcePath: enFile.path,
+          outputPath: p.join(outDir.path, 'en_proc.jpg'),
+          thumbPath: p.join(outDir.path, 'en_thumb.jpg'),
+          params: const EnhancementParams(filter: FilterPreset.magic),
+        ),
+      );
+      enSw.stop();
+      expect(enRes.byteSize, greaterThan(0));
+      debugPrint(
+        'BENCHMARK_PROCESS_ENGLISH_MAGIC_MS=${enSw.elapsedMilliseconds}',
+      );
+
+      final urSw = Stopwatch()..start();
+      final urRes = await processPageInIsolate(
+        ProcessPageRequest(
+          sourcePath: urFile.path,
+          outputPath: p.join(outDir.path, 'ur_proc.jpg'),
+          thumbPath: p.join(outDir.path, 'ur_thumb.jpg'),
+          params: const EnhancementParams(filter: FilterPreset.bw),
+        ),
+      );
+      urSw.stop();
+      expect(urRes.byteSize, greaterThan(0));
+      debugPrint('BENCHMARK_PROCESS_URDU_BW_MS=${urSw.elapsedMilliseconds}');
+
+      final warpSw = Stopwatch()..start();
+      final warpRes = await processPageInIsolate(
+        ProcessPageRequest(
+          sourcePath: quadFile.path,
+          outputPath: p.join(outDir.path, 'quad_proc.jpg'),
+          thumbPath: p.join(outDir.path, 'quad_thumb.jpg'),
+          params: EnhancementParams(
+            filter: FilterPreset.color,
+            cropQuad: detectedQuad!,
+          ),
+        ),
+      );
+      warpSw.stop();
+      expect(warpRes.byteSize, greaterThan(0));
+      debugPrint(
+        'BENCHMARK_PROCESS_SKEWED_WARP_COLOR_MS=${warpSw.elapsedMilliseconds}',
+      );
     });
 
     test(
