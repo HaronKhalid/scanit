@@ -1,0 +1,278 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 960" width="1440" height="960">
+  <defs>
+    <style>
+      .h1 { font: 700 22px 'Inter', system-ui, sans-serif; fill: #0F172A; }
+      .h2 { font: 700 15px 'Inter', system-ui, sans-serif; fill: #0B6B63; }
+      .sub { font: 400 12px 'Inter', system-ui, sans-serif; fill: #475569; }
+      .lbl { font: 600 11px 'Inter', system-ui, sans-serif; fill: #0F172A; }
+      .muted { font: 400 10px 'Inter', system-ui, sans-serif; fill: #64748B; }
+      .wlbl { font: 600 11px 'Inter', system-ui, sans-serif; fill: #FFFFFF; }
+      .tlbl { font: 600 10px 'Inter', system-ui, sans-serif; fill: #064E48; }
+    </style>
+  </defs>
+
+  <rect width="1440" height="960" fill="#F7F9FC"/>
+  <rect x="20" y="20" width="1400" height="920" rx="18" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <text x="48" y="60" class="h1">ScanIt — Responsive Wireframes: Phone (&lt;600dp) &amp; Tablet (&gt;=600dp)</text>
+  <text x="48" y="80" class="sub">Structural layout blueprints enforcing &gt;=48dp touch targets, adaptive NavigationRail on tablets, and RTL-safe spacing</text>
+  <line x1="48" y1="96" x2="1392" y2="96" stroke="#E2E8F0"/>
+
+  <!-- SECTION 1: PHONE WIREFRAMES (TOP ROW) -->
+  <text x="48" y="124" class="h2">A. PHONE LAYOUTS (&lt;600dp · 360×800dp)</text>
+
+  <!-- Phone 1: Library -->
+  <g transform="translate(48, 140)">
+    <rect width="230" height="390" rx="22" fill="#FFFFFF" stroke="#334155" stroke-width="2"/>
+    <rect x="8" y="10" width="214" height="34" rx="8" fill="#EEF2F7"/>
+    <circle cx="26" cy="27" r="9" fill="#0B6B63"/>
+    <text x="42" y="31" class="lbl">ScanIt</text>
+    <rect x="164" y="18" width="20" height="18" rx="4" fill="#CBD5E1"/>
+    <rect x="192" y="18" width="20" height="18" rx="4" fill="#CBD5E1"/>
+    <!-- Search -->
+    <rect x="12" y="52" width="206" height="28" rx="14" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="26" y="70" class="muted">Search titles &amp; OCR (EN/UR)...</text>
+    <!-- Folder chips -->
+    <rect x="12" y="88" width="42" height="22" rx="11" fill="#0B6B63"/>
+    <text x="33" y="103" text-anchor="middle" class="wlbl" style="font-size:9.5px">All</text>
+    <rect x="60" y="88" width="60" height="22" rx="11" fill="#EEF2F7"/>
+    <text x="90" y="103" text-anchor="middle" class="muted">Invoices</text>
+    <rect x="126" y="88" width="44" height="22" rx="11" fill="#EEF2F7"/>
+    <text x="148" y="103" text-anchor="middle" class="muted">IDs</text>
+    <rect x="176" y="88" width="42" height="22" rx="11" fill="#CCFBF1"/>
+    <text x="197" y="103" text-anchor="middle" class="tlbl">+New</text>
+    <!-- 2-col Grid cards -->
+    <rect x="12" y="120" width="98" height="106" rx="8" fill="#F8FAFC" stroke="#CBD5E1"/>
+    <rect x="18" y="126" width="86" height="66" rx="4" fill="#E2E8F0"/>
+    <rect x="74" y="130" width="24" height="14" rx="4" fill="#0B6B63"/>
+    <text x="86" y="140" text-anchor="middle" class="wlbl" style="font-size:8px">4p</text>
+    <text x="18" y="206" class="lbl" style="font-size:10px">Tax Receipt</text>
+    <text x="18" y="219" class="muted" style="font-size:8.5px">OCR · 1.2 MB</text>
+
+    <rect x="120" y="120" width="98" height="106" rx="8" fill="#F8FAFC" stroke="#CBD5E1"/>
+    <rect x="126" y="126" width="86" height="66" rx="4" fill="#E2E8F0"/>
+    <rect x="182" y="130" width="24" height="14" rx="4" fill="#1D4ED8"/>
+    <text x="194" y="140" text-anchor="middle" class="wlbl" style="font-size:8px">PDF</text>
+    <text x="126" y="206" class="lbl" style="font-size:10px">Urdu Contract</text>
+    <text x="126" y="219" class="muted" style="font-size:8.5px">UR · 840 KB</text>
+
+    <rect x="12" y="234" width="98" height="100" rx="8" fill="#F8FAFC" stroke="#CBD5E1"/>
+    <rect x="18" y="240" width="86" height="60" rx="4" fill="#E2E8F0"/>
+    <text x="18" y="315" class="lbl" style="font-size:10px">Passport Scan</text>
+
+    <rect x="120" y="234" width="98" height="100" rx="8" fill="#F8FAFC" stroke="#CBD5E1"/>
+    <rect x="126" y="240" width="86" height="60" rx="4" fill="#E2E8F0"/>
+    <text x="126" y="315" class="lbl" style="font-size:10px">Notes p1-4</text>
+
+    <!-- FAB -->
+    <rect x="172" y="294" width="42" height="42" rx="12" fill="#0B6B63"/>
+    <text x="193" y="319" text-anchor="middle" class="wlbl">CAM</text>
+    <!-- Bottom nav -->
+    <rect x="8" y="344" width="214" height="38" rx="10" fill="#EEF2F7"/>
+    <text x="44" y="367" text-anchor="middle" class="tlbl">Library</text>
+    <text x="115" y="367" text-anchor="middle" class="muted">Tools</text>
+    <text x="186" y="367" text-anchor="middle" class="muted">Settings</text>
+    <text x="115" y="408" text-anchor="middle" class="lbl">1. Library (Phone)</text>
+  </g>
+
+  <!-- Phone 2: Camera Scanner -->
+  <g transform="translate(314, 140)">
+    <rect width="230" height="390" rx="22" fill="#0B1118" stroke="#334155" stroke-width="2"/>
+    <!-- Top bar -->
+    <rect x="10" y="12" width="210" height="32" rx="8" fill="rgba(19,28,38,0.85)"/>
+    <text x="24" y="32" class="wlbl">✕</text>
+    <text x="78" y="32" class="wlbl" style="font-size:9.5px">Flash:Off</text>
+    <text x="148" y="32" class="wlbl" style="font-size:9.5px;fill:#2DD4BF">Auto-Edge</text>
+    <!-- Detected Quad -->
+    <polygon points="46,74 186,86 196,282 34,270" fill="rgba(45,212,191,0.16)" stroke="#2DD4BF" stroke-width="2.5"/>
+    <circle cx="46" cy="74" r="5" fill="#2DD4BF"/>
+    <circle cx="186" cy="86" r="5" fill="#2DD4BF"/>
+    <circle cx="196" cy="282" r="5" fill="#2DD4BF"/>
+    <circle cx="34" cy="270" r="5" fill="#2DD4BF"/>
+    <rect x="64" y="170" width="102" height="22" rx="11" fill="rgba(4,47,46,0.85)"/>
+    <text x="115" y="185" text-anchor="middle" class="wlbl" style="font-size:9px;fill:#99F6E4">Document Locked</text>
+    <!-- Bottom controls -->
+    <rect x="10" y="308" width="210" height="72" rx="14" fill="#131C26"/>
+    <rect x="24" y="328" width="32" height="32" rx="6" fill="#273445"/>
+    <text x="40" y="348" text-anchor="middle" class="wlbl" style="font-size:8.5px">Gal</text>
+    <circle cx="115" cy="344" r="24" fill="none" stroke="#2DD4BF" stroke-width="3"/>
+    <circle cx="115" cy="344" r="18" fill="#FFFFFF"/>
+    <rect x="168" y="326" width="36" height="36" rx="6" fill="#273445" stroke="#2DD4BF"/>
+    <circle cx="204" cy="326" r="9" fill="#2DD4BF"/>
+    <text x="204" y="329" text-anchor="middle" class="lbl" style="font-size:8.5px">3</text>
+    <text x="115" y="408" text-anchor="middle" class="lbl">2. Camera Scanner</text>
+  </g>
+
+  <!-- Phone 3: Crop & Enhance -->
+  <g transform="translate(580, 140)">
+    <rect width="230" height="390" rx="22" fill="#131C26" stroke="#334155" stroke-width="2"/>
+    <rect x="10" y="12" width="210" height="32" rx="8" fill="#1B2634"/>
+    <text x="22" y="32" class="wlbl">← Enhance (1/3)</text>
+    <rect x="166" y="17" width="46" height="22" rx="6" fill="#2DD4BF"/>
+    <text x="189" y="32" text-anchor="middle" class="lbl" style="font-size:9.5px">Save</text>
+    <!-- Page preview -->
+    <rect x="34" y="56" width="162" height="196" rx="4" fill="#FFFFFF"/>
+    <line x1="48" y1="80" x2="180" y2="80" stroke="#94A3B8" stroke-width="3"/>
+    <line x1="48" y1="96" x2="165" y2="96" stroke="#CBD5E1" stroke-width="3"/>
+    <line x1="48" y1="112" x2="174" y2="112" stroke="#CBD5E1" stroke-width="3"/>
+    <rect x="48" y="134" width="60" height="44" rx="4" fill="#CCFBF1"/>
+    <!-- Filter strip -->
+    <rect x="10" y="264" width="210" height="62" rx="8" fill="#1B2634"/>
+    <rect x="16" y="272" width="36" height="42" rx="4" fill="#334155"/>
+    <text x="34" y="308" text-anchor="middle" class="wlbl" style="font-size:7.5px">Orig</text>
+    <rect x="57" y="272" width="36" height="42" rx="4" fill="#0F172A"/>
+    <text x="75" y="308" text-anchor="middle" class="wlbl" style="font-size:7.5px">B&amp;W</text>
+    <rect x="98" y="272" width="36" height="42" rx="4" fill="#64748B"/>
+    <text x="116" y="308" text-anchor="middle" class="wlbl" style="font-size:7.5px">Gray</text>
+    <rect x="139" y="272" width="36" height="42" rx="4" fill="#2563EB"/>
+    <text x="157" y="308" text-anchor="middle" class="wlbl" style="font-size:7.5px">Color</text>
+    <rect x="180" y="272" width="34" height="42" rx="4" fill="#2DD4BF" stroke="#FFFFFF" stroke-width="1.5"/>
+    <text x="197" y="308" text-anchor="middle" class="lbl" style="font-size:7.5px">Magic</text>
+    <!-- Sliders -->
+    <rect x="10" y="334" width="210" height="44" rx="8" fill="#1B2634"/>
+    <text x="20" y="352" class="wlbl" style="font-size:9px">Shadow Removal: ON</text>
+    <text x="20" y="369" class="wlbl" style="font-size:9px;fill:#94A3B8">Deskew · Bright · Rotate</text>
+    <text x="115" y="408" text-anchor="middle" class="lbl">3. Enhance &amp; Filters</text>
+  </g>
+
+  <!-- Phone 4: OCR Editor -->
+  <g transform="translate(846, 140)">
+    <rect width="230" height="390" rx="22" fill="#FFFFFF" stroke="#334155" stroke-width="2"/>
+    <rect x="10" y="12" width="210" height="32" rx="8" fill="#EEF2F7"/>
+    <text x="22" y="32" class="lbl">← OCR Editor</text>
+    <rect x="150" y="17" width="62" height="22" rx="11" fill="#CCFBF1"/>
+    <text x="181" y="32" text-anchor="middle" class="tlbl">EN + UR</text>
+    <!-- Tabs -->
+    <rect x="12" y="52" width="100" height="24" rx="6" fill="#0B6B63"/>
+    <text x="62" y="68" text-anchor="middle" class="wlbl" style="font-size:9.5px">Editable Text</text>
+    <rect x="118" y="52" width="100" height="24" rx="6" fill="#EEF2F7"/>
+    <text x="168" y="68" text-anchor="middle" class="muted">Word Boxes</text>
+    <!-- Text card -->
+    <rect x="12" y="84" width="206" height="236" rx="10" fill="#F8FAFC" stroke="#CBD5E1"/>
+    <text x="22" y="108" class="lbl" style="font-size:10px">Invoice #4082 — Total: $180</text>
+    <text x="22" y="126" class="muted">Recognized offline (Tesseract)</text>
+    <line x1="22" y1="142" x2="206" y2="142" stroke="#E2E8F0"/>
+    <text x="206" y="168" text-anchor="end" class="lbl" style="font-size:12px">دستاویز کا متن اردو میں</text>
+    <text x="206" y="190" text-anchor="end" class="muted" style="font-size:11px">خودکار دائیں سے بائیں ترتیب</text>
+    <!-- Action bar -->
+    <rect x="12" y="330" width="98" height="44" rx="8" fill="#EEF2F7"/>
+    <text x="61" y="356" text-anchor="middle" class="lbl" style="font-size:9.5px">Copy / Save</text>
+    <rect x="118" y="330" width="100" height="44" rx="8" fill="#0B6B63"/>
+    <text x="168" y="356" text-anchor="middle" class="wlbl" style="font-size:9.5px">Export PDF/DOCX</text>
+    <text x="115" y="408" text-anchor="middle" class="lbl">4. Offline EN/UR OCR</text>
+  </g>
+
+  <!-- Phone 5: Document Reader -->
+  <g transform="translate(1112, 140)">
+    <rect width="230" height="390" rx="22" fill="#FFFFFF" stroke="#334155" stroke-width="2"/>
+    <rect x="10" y="12" width="210" height="32" rx="8" fill="#EEF2F7"/>
+    <text x="22" y="32" class="lbl">← Tax Receipt</text>
+    <text x="196" y="32" text-anchor="end" class="tlbl">🔍 ⋮</text>
+    <!-- Search bar -->
+    <rect x="12" y="50" width="206" height="28" rx="8" fill="#CCFBF1" stroke="#0B6B63"/>
+    <text x="22" y="68" class="tlbl">Total</text>
+    <text x="208" y="68" text-anchor="end" class="tlbl">2/4 ▲ ▼</text>
+    <!-- Reader canvas -->
+    <rect x="12" y="86" width="206" height="242" rx="8" fill="#E2E8F0"/>
+    <rect x="34" y="98" width="162" height="218" rx="4" fill="#FFFFFF"/>
+    <rect x="52" y="140" width="44" height="14" rx="2" fill="rgba(249,115,22,0.55)"/>
+    <rect x="120" y="182" width="44" height="14" rx="2" fill="rgba(250,204,21,0.55)"/>
+    <!-- Bottom Scrubber -->
+    <rect x="12" y="336" width="206" height="42" rx="8" fill="#EEF2F7"/>
+    <text x="22" y="361" class="lbl" style="font-size:9.5px">Page 2 / 4</text>
+    <rect x="92" y="354" width="60" height="5" rx="2.5" fill="#CBD5E1"/>
+    <circle cx="115" cy="356.5" r="6" fill="#0B6B63"/>
+    <text x="208" y="361" text-anchor="end" class="tlbl">- 140% +</text>
+    <text x="115" y="408" text-anchor="middle" class="lbl">5. Document Reader</text>
+  </g>
+
+  <!-- SECTION 2: TABLET WIREFRAMES (BOTTOM ROW) -->
+  <text x="48" y="592" class="h2">B. TABLET SPLIT-PANE LAYOUTS (&gt;=600dp · 1024×768dp)</text>
+
+  <!-- Tablet 1: Library Two-Pane + NavRail -->
+  <g transform="translate(48, 608)">
+    <rect width="630" height="286" rx="18" fill="#FFFFFF" stroke="#334155" stroke-width="2"/>
+    <!-- NavRail -->
+    <rect x="8" y="8" width="64" height="270" rx="12" fill="#EEF2F7"/>
+    <rect x="18" y="22" width="44" height="44" rx="12" fill="#0B6B63"/>
+    <text x="40" y="48" text-anchor="middle" class="wlbl" style="font-size:9px">SCAN</text>
+    <text x="40" y="102" text-anchor="middle" class="tlbl">Library</text>
+    <text x="40" y="142" text-anchor="middle" class="muted">Tools</text>
+    <text x="40" y="182" text-anchor="middle" class="muted">Settings</text>
+
+    <!-- Center Grid Pane -->
+    <rect x="82" y="8" width="330" height="270" rx="12" fill="#F8FAFC" stroke="#E2E8F0"/>
+    <rect x="94" y="18" width="306" height="28" rx="14" fill="#FFFFFF" stroke="#CBD5E1"/>
+    <text x="110" y="36" class="muted">Search documents &amp; EN/UR OCR index...</text>
+    <!-- 3-col cards -->
+    <rect x="94" y="58" width="94" height="96" rx="8" fill="#FFFFFF" stroke="#0B6B63" stroke-width="2"/>
+    <rect x="102" y="66" width="78" height="58" rx="4" fill="#E2E8F0"/>
+    <text x="102" y="140" class="lbl" style="font-size:9.5px">Tax Receipt</text>
+
+    <rect x="200" y="58" width="94" height="96" rx="8" fill="#FFFFFF" stroke="#CBD5E1"/>
+    <rect x="208" y="66" width="78" height="58" rx="4" fill="#E2E8F0"/>
+    <text x="208" y="140" class="lbl" style="font-size:9.5px">Urdu Deed</text>
+
+    <rect x="306" y="58" width="94" height="96" rx="8" fill="#FFFFFF" stroke="#CBD5E1"/>
+    <rect x="314" y="66" width="78" height="58" rx="4" fill="#E2E8F0"/>
+    <text x="314" y="140" class="lbl" style="font-size:9.5px">ID Card</text>
+
+    <rect x="94" y="166" width="94" height="96" rx="8" fill="#FFFFFF" stroke="#CBD5E1"/>
+    <rect x="200" y="166" width="94" height="96" rx="8" fill="#FFFFFF" stroke="#CBD5E1"/>
+    <rect x="306" y="166" width="94" height="96" rx="8" fill="#FFFFFF" stroke="#CBD5E1"/>
+
+    <!-- Right Quick Inspector Pane -->
+    <rect x="422" y="8" width="200" height="270" rx="12" fill="#EEF2F7"/>
+    <text x="436" y="32" class="lbl">Quick Inspector</text>
+    <rect x="444" y="44" width="156" height="108" rx="6" fill="#FFFFFF" stroke="#CBD5E1"/>
+    <text x="436" y="172" class="lbl" style="font-size:10.5px">Tax Receipt (4 pages)</text>
+    <text x="436" y="187" class="muted">OCR Indexed · 1.2 MB</text>
+    <rect x="436" y="200" width="84" height="28" rx="6" fill="#0B6B63"/>
+    <text x="478" y="218" text-anchor="middle" class="wlbl" style="font-size:9.5px">Read</text>
+    <rect x="528" y="200" width="80" height="28" rx="6" fill="#FFFFFF" stroke="#CBD5E1"/>
+    <text x="568" y="218" text-anchor="middle" class="lbl" style="font-size:9.5px">Edit</text>
+    <rect x="436" y="236" width="172" height="28" rx="6" fill="#CCFBF1"/>
+    <text x="522" y="254" text-anchor="middle" class="tlbl">Export PDF / DOCX / Share</text>
+
+    <text x="315" y="308" text-anchor="middle" class="lbl">6. Tablet Library (NavRail + Grid + Quick Inspector)</text>
+  </g>
+
+  <!-- Tablet 2: Document Editor / Signature Three-Region -->
+  <g transform="translate(722, 608)">
+    <rect width="670" height="286" rx="18" fill="#FFFFFF" stroke="#334155" stroke-width="2"/>
+    <!-- Left Page Thumbnail Rail -->
+    <rect x="8" y="8" width="118" height="270" rx="12" fill="#EEF2F7"/>
+    <text x="20" y="28" class="lbl">Pages (3)</text>
+    <rect x="22" y="38" width="90" height="68" rx="6" fill="#FFFFFF" stroke="#0B6B63" stroke-width="2"/>
+    <text x="67" y="76" text-anchor="middle" class="tlbl">Page 1</text>
+    <rect x="22" y="114" width="90" height="68" rx="6" fill="#FFFFFF" stroke="#CBD5E1"/>
+    <text x="67" y="152" text-anchor="middle" class="muted">Page 2</text>
+    <rect x="22" y="190" width="90" height="44" rx="6" fill="#CCFBF1"/>
+    <text x="67" y="216" text-anchor="middle" class="tlbl">+ Add / Split</text>
+
+    <!-- Center Annotation Canvas -->
+    <rect x="136" y="8" width="330" height="270" rx="12" fill="#E2E8F0"/>
+    <rect x="186" y="22" width="230" height="242" rx="4" fill="#FFFFFF"/>
+    <line x1="206" y1="54" x2="392" y2="54" stroke="#94A3B8" stroke-width="3"/>
+    <rect x="206" y="74" width="140" height="14" rx="2" fill="rgba(250,204,21,0.55)"/>
+    <path d="M 210 175 Q 245 140 278 175 T 338 165" fill="none" stroke="#0B6B63" stroke-width="2.5"/>
+    <rect x="206" y="196" width="180" height="36" rx="4" fill="none" stroke="#1D4ED8" stroke-dasharray="4 2"/>
+    <text x="296" y="218" text-anchor="middle" class="muted">Placed Signature</text>
+
+    <!-- Right Tool Dock -->
+    <rect x="476" y="8" width="186" height="270" rx="12" fill="#EEF2F7"/>
+    <text x="492" y="32" class="lbl">Editor &amp; Tools</text>
+    <rect x="492" y="46" width="154" height="28" rx="6" fill="#FFFFFF"/>
+    <text x="569" y="64" text-anchor="middle" class="lbl" style="font-size:10px">Highlight · Ink · Text</text>
+    <rect x="492" y="82" width="154" height="28" rx="6" fill="#FFFFFF"/>
+    <text x="569" y="100" text-anchor="middle" class="lbl" style="font-size:10px">Signature Pad</text>
+    <rect x="492" y="118" width="154" height="28" rx="6" fill="#FFFFFF"/>
+    <text x="569" y="136" text-anchor="middle" class="lbl" style="font-size:10px">Watermark Overlay</text>
+    <rect x="492" y="154" width="154" height="28" rx="6" fill="#FFFFFF"/>
+    <text x="569" y="172" text-anchor="middle" class="lbl" style="font-size:10px">Merge / Split PDF</text>
+    <rect x="492" y="232" width="154" height="32" rx="8" fill="#0B6B63"/>
+    <text x="569" y="252" text-anchor="middle" class="wlbl" style="font-size:10.5px">Save &amp; Export</text>
+
+    <text x="335" y="308" text-anchor="middle" class="lbl">7. Tablet Document Editor (Thumbnail Rail + Canvas + Tool Dock)</text>
+  </g>
+</svg>
