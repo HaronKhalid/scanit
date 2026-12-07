@@ -1,0 +1,57 @@
+# Flutter / Dart
+.dart_tool/
+.packages
+.flutter-plugins
+.flutter-plugins-dependencies
+build/
+coverage/
+doc/api/
+*.iml
+*.ipr
+*.iws
+.idea/
+.vscode/
+
+# Generated Flutter platform files
+**/Flutter/ephemeral/
+**/Flutter/Generated.xcconfig
+**/Flutter/flutter_export_environment.sh
+**/Runner/GeneratedPluginRegistrant.*
+**/Flutter/GeneratedPluginRegistrant.*
+
+# Android / Gradle
+.gradle/
+**/.gradle/
+**/local.properties
+**/captures/
+**/android/**/generated/
+**/android/app/debug/
+**/android/app/release/
+**/android/app/profile/
+*.apk
+*.aab
+*.ap_
+
+# Signing keys, keystores, and secrets (NEVER commit)
+*.jks
+*.keystore
+key.properties
+**/key.properties
+*.p12
+*.pem
+*.crt
+*.cer
+*.mobileprovision
+.env
+.env.*
+*.secret
+
+# OS & temporary files
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
+*.tmp
+*.bak
+*.swp
+*~
