@@ -136,12 +136,18 @@ class DocumentImporter {
   final Uuid _uuid;
 
   /// Persists a multi-page camera capture session as a new [ScanDocument].
+  ///
+  /// When [deferInitialCropProcessing] is `true`, page `0` skips heavy
+  /// filter/warp pixel processing before navigating to `CropPerspectiveScreen`
+  /// (while still persisting the immutable original, fallback processed/thumb
+  /// files, and SQLite rows atomically).
   Future<ScanDocument?> importCapturedBatch(
     List<BatchCapturedPage> capturedPages, {
     String? title,
     String? folderId,
     ScanQuality quality = ScanQuality.high,
     FilterPreset defaultFilter = FilterPreset.magic,
+    bool deferInitialCropProcessing = false,
   }) async {
     if (capturedPages.isEmpty) return null;
 
@@ -159,10 +165,8 @@ class DocumentImporter {
       final thumbRel = _vault.pageThumbnailRelPath(docId, pageId);
 
       final origFile = await _copyAsOriginalJpeg(item.sourcePath, origRel);
-      totalBytes += await origFile.length();
-
-      final procFile = await _vault.resolveFile(procRel);
-      final thumbFile = await _vault.resolveFile(thumbRel);
+      final origBytesLen = await origFile.length();
+      totalBytes += origBytesLen;
 
       final params = EnhancementParams(
         filter: defaultFilter,
@@ -170,19 +174,36 @@ class DocumentImporter {
         cropQuad: item.detectedQuad ?? QuadPoints.fullFrame,
       );
 
-      final processed = await processPageInIsolate(
-        ProcessPageRequest(
-          sourcePath: origFile.path,
-          outputPath: procFile.path,
-          thumbPath: thumbFile.path,
-          params: params,
-          maxOutputDim: quality.maxDim,
-          jpegQuality: quality.jpegQuality,
-        ),
-      );
-      totalBytes += processed.byteSize;
-      if (thumbFile.existsSync()) {
-        totalBytes += await thumbFile.length();
+      final int pageWidth;
+      final int pageHeight;
+
+      if (deferInitialCropProcessing && i == 0) {
+        final dims = await _readImageDimensionsFast(origFile.path);
+        await _vault.copyFileAtomic(origFile.path, procRel);
+        await _vault.copyFileAtomic(origFile.path, thumbRel);
+        totalBytes += origBytesLen * 2;
+        pageWidth = dims.$1;
+        pageHeight = dims.$2;
+      } else {
+        final procFile = await _vault.resolveFile(procRel);
+        final thumbFile = await _vault.resolveFile(thumbRel);
+
+        final processed = await processPageInIsolate(
+          ProcessPageRequest(
+            sourcePath: origFile.path,
+            outputPath: procFile.path,
+            thumbPath: thumbFile.path,
+            params: params,
+            maxOutputDim: quality.maxDim,
+            jpegQuality: quality.jpegQuality,
+          ),
+        );
+        totalBytes += processed.byteSize;
+        if (thumbFile.existsSync()) {
+          totalBytes += await thumbFile.length();
+        }
+        pageWidth = processed.width;
+        pageHeight = processed.height;
       }
 
       scanPages.add(
@@ -193,8 +214,8 @@ class DocumentImporter {
           originalRelPath: origRel,
           processedRelPath: procRel,
           thumbnailRelPath: thumbRel,
-          width: processed.width,
-          height: processed.height,
+          width: pageWidth,
+          height: pageHeight,
           enhancement: params,
         ),
       );
@@ -541,6 +562,21 @@ class DocumentImporter {
       return Uint8List.fromList(img.encodeJpg(baked, quality: 95));
     });
     return _vault.writeBytesAtomic(origRel, jpgBytes);
+  }
+
+  static Future<(int, int)> _readImageDimensionsFast(String path) async {
+    return Isolate.run(() {
+      final bytes = File(path).readAsBytesSync();
+      final jpgInfo = img.JpegDecoder().startDecode(bytes);
+      if (jpgInfo != null && jpgInfo.width > 0 && jpgInfo.height > 0) {
+        return (jpgInfo.width, jpgInfo.height);
+      }
+      final decoded = img.decodeImage(bytes);
+      if (decoded != null) {
+        return (decoded.width, decoded.height);
+      }
+      return (1000, 1400);
+    });
   }
 
   static String _cleanTitleFromPath(String path) {

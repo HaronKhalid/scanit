@@ -293,6 +293,8 @@ class _CropPerspectiveScreenState extends ConsumerState<CropPerspectiveScreen> {
           _pages.length > 1
               ? 'Crop Page $pageNumber of $totalPages'
               : l10n.screenCropTitle,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: const TextStyle(color: Colors.white),
         ),
         actions: [
@@ -323,43 +325,57 @@ class _CropPerspectiveScreenState extends ConsumerState<CropPerspectiveScreen> {
         child: Container(
           color: const Color(0xFF131C26),
           padding: const EdgeInsets.symmetric(
-            horizontal: ScanItTokens.spaceLg,
+            horizontal: ScanItTokens.spaceMd,
             vertical: ScanItTokens.spaceMd,
           ),
-          child: Row(
+          child: Wrap(
+            spacing: ScanItTokens.spaceSm,
+            runSpacing: ScanItTokens.spaceSm,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              OutlinedButton(
-                onPressed: _isApplying ? null : _resetFullFrame,
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: Colors.white,
-                  side: const BorderSide(color: Colors.white24),
-                  minimumSize: const Size(
-                    ScanItTokens.minTouchTarget,
-                    ScanItTokens.minTouchTarget,
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  OutlinedButton(
+                    onPressed: _isApplying ? null : _resetFullFrame,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      side: const BorderSide(color: Colors.white24),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: ScanItTokens.spaceMd,
+                      ),
+                      minimumSize: const Size(
+                        ScanItTokens.minTouchTarget,
+                        ScanItTokens.minTouchTarget,
+                      ),
+                    ),
+                    child: const Text('Full Frame'),
                   ),
-                ),
-                child: const Text('Full Frame'),
-              ),
-              const SizedBox(width: ScanItTokens.spaceSm),
-              Semantics(
-                label: 'Rotate 90 degrees',
-                button: true,
-                excludeSemantics: true,
-                child: OutlinedButton.icon(
-                  onPressed: _isApplying ? null : _rotate90,
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: Colors.white,
-                    side: const BorderSide(color: Colors.white24),
-                    minimumSize: const Size(
-                      ScanItTokens.minTouchTarget,
-                      ScanItTokens.minTouchTarget,
+                  const SizedBox(width: ScanItTokens.spaceSm),
+                  Semantics(
+                    label: 'Rotate 90 degrees',
+                    button: true,
+                    excludeSemantics: true,
+                    child: OutlinedButton.icon(
+                      onPressed: _isApplying ? null : _rotate90,
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        side: const BorderSide(color: Colors.white24),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: ScanItTokens.spaceMd,
+                        ),
+                        minimumSize: const Size(
+                          ScanItTokens.minTouchTarget,
+                          ScanItTokens.minTouchTarget,
+                        ),
+                      ),
+                      icon: const Icon(Icons.rotate_90_degrees_cw, size: 18),
+                      label: const Text('Rotate'),
                     ),
                   ),
-                  icon: const Icon(Icons.rotate_90_degrees_cw, size: 18),
-                  label: const Text('Rotate'),
-                ),
+                ],
               ),
-              const Spacer(),
               FilledButton.icon(
                 onPressed: _isLoading || _isApplying || _page == null
                     ? null
@@ -367,6 +383,9 @@ class _CropPerspectiveScreenState extends ConsumerState<CropPerspectiveScreen> {
                 style: FilledButton.styleFrom(
                   backgroundColor: const Color(0xFF2DD4BF),
                   foregroundColor: const Color(0xFF042F2E),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: ScanItTokens.spaceMd,
+                  ),
                   minimumSize: const Size(
                     ScanItTokens.minTouchTarget,
                     ScanItTokens.minTouchTarget,

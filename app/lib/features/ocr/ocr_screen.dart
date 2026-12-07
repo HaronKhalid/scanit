@@ -335,7 +335,11 @@ class _OcrScreenState extends ConsumerState<OcrScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(l10n.screenOcrTitle),
+        title: Text(
+          l10n.screenOcrTitle,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
         actions: [
           Semantics(
             button: true,

@@ -101,6 +101,9 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
 
   Future<void> _handleCapture() async {
     if (_isSaving || _cameraController.isCapturing) return;
+    final capturedQuad = _cameraController.autoEdgeEnabled
+        ? _cameraController.detectedQuad
+        : null;
     final path = await _cameraController.capturePhoto();
     if (path == null || !mounted) return;
 
@@ -110,9 +113,7 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
         BatchCapturedPage(
           id: _uuid.v4(),
           sourcePath: path,
-          detectedQuad: _cameraController.autoEdgeEnabled
-              ? _cameraController.detectedQuad
-              : null,
+          detectedQuad: capturedQuad,
           capturedAt: DateTime.now(),
         ),
       );
@@ -178,6 +179,10 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
   Future<void> _handleFinishBatch() async {
     if (_isSaving || _batchPages.isEmpty) return;
     setState(() => _isSaving = true);
+    // Stop luma stream and release camera immediately to minimize transition lag.
+    final disposeFuture = _cameraController.disposeCamera(
+      reason: CameraReleaseReason.routeExit,
+    );
     try {
       final DocumentImporter importer =
           widget.importerOverride ?? ref.read(documentImporterProvider);
@@ -191,6 +196,7 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
           _batchPages,
           quality: _selectedQuality,
         );
+        await disposeFuture;
         if (!mounted || updatedDoc == null) return;
         final allPages = await library.getPagesForDocument(updatedDoc.id);
         final newPages = allPages
@@ -204,7 +210,9 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
       final doc = await importer.importCapturedBatch(
         _batchPages,
         quality: _selectedQuality,
+        deferInitialCropProcessing: true,
       );
+      await disposeFuture;
       if (!mounted || doc == null) return;
       final pages = await ref
           .read(libraryRepositoryProvider)
@@ -383,7 +391,7 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
     required AppLocalizations l10n,
   }) {
     if (_cameraController.permissionDenied) {
-      return _PausedOverlayCard(
+      return _PermissionDeniedCard(
         icon: Icons.no_photography_outlined,
         title: 'Camera permission is required to scan documents',
         actionLabel: 'Grant Permission',
@@ -394,26 +402,34 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
       );
     }
 
-    if (_cameraController.isInactivityPaused ||
-        state == CameraLifecycleState.paused) {
-      return _PausedOverlayCard(
-        icon: Icons.battery_saver_outlined,
-        title: l10n.scannerPausedTitle,
-        actionLabel: l10n.scannerTapToResume,
-        onAction: () => _cameraController.resumeFromPause(),
-        secondaryLabel: l10n.actionImportFile,
-        onSecondaryAction: _handleFileImport,
-        accentColor: activeTeal,
-      );
-    }
-
     if (state == CameraLifecycleState.initializing ||
-        state == CameraLifecycleState.uninitialized) {
-      return const Center(
-        child: CircularProgressIndicator(color: Color(0xFF2DD4BF)),
+        state == CameraLifecycleState.uninitialized ||
+        state == CameraLifecycleState.paused) {
+      if (state == CameraLifecycleState.paused &&
+          _cameraController.errorMessage != null &&
+          !_cameraController.isInactivityPaused) {
+        return _PermissionDeniedCard(
+          icon: Icons.videocam_off_outlined,
+          title: _cameraController.errorMessage!,
+          actionLabel: 'Retry Camera',
+          onAction: () => _cameraController.resumeFromPause(),
+          secondaryLabel: l10n.actionImportFile,
+          onSecondaryAction: _handleFileImport,
+          accentColor: activeTeal,
+        );
+      }
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: state == CameraLifecycleState.paused
+            ? () => _cameraController.resumeFromPause()
+            : null,
+        child: const Center(
+          child: CircularProgressIndicator(color: Color(0xFF2DD4BF)),
+        ),
       );
     }
 
+    final isCapturingOrSaving = _cameraController.isCapturing || _isSaving;
     final preview = _cameraController.buildPreview();
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -445,7 +461,7 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
                       ),
                     ),
                   ),
-              if (quad != null)
+              if (quad != null && !isCapturingOrSaving)
                 IgnorePointer(
                   child: CustomPaint(
                     painter: _LiveQuadPainter(
@@ -464,6 +480,7 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
                     autoEdgeEnabled: _cameraController.autoEdgeEnabled,
                     hasQuad: quad != null,
                     isLocked: _cameraController.isEdgeLockStable,
+                    isCapturing: isCapturingOrSaving,
                     activeTeal: activeTeal,
                     l10n: l10n,
                   ),
@@ -547,84 +564,107 @@ class _ScannerTopBar extends StatelessWidget {
               icon: Icon(flashIcon),
             ),
           ),
-          const Spacer(),
-          Semantics(
-            label: autoEdgeEnabled ? l10n.scannerAutoEdge : l10n.scannerManual,
-            button: true,
-            excludeSemantics: true,
-            child: InkWell(
-              onTap: onToggleEdgeMode,
-              borderRadius: BorderRadius.circular(ScanItTokens.radiusFull),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(
-                  minHeight: ScanItTokens.minTouchTarget,
-                ),
-                child: Center(
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: ScanItTokens.spaceMd,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: autoEdgeEnabled
-                          ? activeColor.withValues(alpha: 0.18)
-                          : Colors.white12,
-                      borderRadius: BorderRadius.circular(
-                        ScanItTokens.radiusFull,
-                      ),
-                      border: Border.all(
-                        color: autoEdgeEnabled ? activeColor : Colors.white24,
-                      ),
-                    ),
-                    child: Text(
-                      autoEdgeEnabled
+          const SizedBox(width: ScanItTokens.spaceSm),
+          Expanded(
+            child: Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Semantics(
+                      label: autoEdgeEnabled
                           ? l10n.scannerAutoEdge
                           : l10n.scannerManual,
-                      style: TextStyle(
-                        color: autoEdgeEnabled ? activeColor : Colors.white,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
+                      button: true,
+                      excludeSemantics: true,
+                      child: InkWell(
+                        onTap: onToggleEdgeMode,
+                        borderRadius: BorderRadius.circular(
+                          ScanItTokens.radiusFull,
+                        ),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(
+                            minHeight: ScanItTokens.minTouchTarget,
+                          ),
+                          child: Center(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: ScanItTokens.spaceMd,
+                                vertical: 6,
+                              ),
+                              decoration: BoxDecoration(
+                                color: autoEdgeEnabled
+                                    ? activeColor.withValues(alpha: 0.18)
+                                    : Colors.white12,
+                                borderRadius: BorderRadius.circular(
+                                  ScanItTokens.radiusFull,
+                                ),
+                                border: Border.all(
+                                  color: autoEdgeEnabled
+                                      ? activeColor
+                                      : Colors.white24,
+                                ),
+                              ),
+                              child: Text(
+                                autoEdgeEnabled
+                                    ? l10n.scannerAutoEdge
+                                    : l10n.scannerManual,
+                                style: TextStyle(
+                                  color: autoEdgeEnabled
+                                      ? activeColor
+                                      : Colors.white,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
                     ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: ScanItTokens.spaceSm),
-          Semantics(
-            label: 'Scan quality $qualityLabel',
-            button: true,
-            excludeSemantics: true,
-            child: InkWell(
-              onTap: onCycleQuality,
-              borderRadius: BorderRadius.circular(ScanItTokens.radiusFull),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(
-                  minHeight: ScanItTokens.minTouchTarget,
-                ),
-                child: Center(
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: ScanItTokens.spaceMd,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.white12,
-                      borderRadius: BorderRadius.circular(
-                        ScanItTokens.radiusFull,
+                    const SizedBox(width: ScanItTokens.spaceSm),
+                    Semantics(
+                      label: 'Scan quality $qualityLabel',
+                      button: true,
+                      excludeSemantics: true,
+                      child: InkWell(
+                        onTap: onCycleQuality,
+                        borderRadius: BorderRadius.circular(
+                          ScanItTokens.radiusFull,
+                        ),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(
+                            minHeight: ScanItTokens.minTouchTarget,
+                          ),
+                          child: Center(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: ScanItTokens.spaceMd,
+                                vertical: 6,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.white12,
+                                borderRadius: BorderRadius.circular(
+                                  ScanItTokens.radiusFull,
+                                ),
+                                border: Border.all(color: Colors.white24),
+                              ),
+                              child: Text(
+                                qualityLabel,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
-                      border: Border.all(color: Colors.white24),
                     ),
-                    child: Text(
-                      qualityLabel,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
+                  ],
                 ),
               ),
             ),
@@ -764,8 +804,8 @@ class _BatchDoneButton extends StatelessWidget {
   }
 }
 
-class _PausedOverlayCard extends StatelessWidget {
-  const _PausedOverlayCard({
+class _PermissionDeniedCard extends StatelessWidget {
+  const _PermissionDeniedCard({
     required this.icon,
     required this.title,
     required this.actionLabel,
@@ -851,6 +891,7 @@ class _StatusConfidencePill extends StatelessWidget {
     required this.autoEdgeEnabled,
     required this.hasQuad,
     required this.isLocked,
+    required this.isCapturing,
     required this.activeTeal,
     required this.l10n,
   });
@@ -858,13 +899,16 @@ class _StatusConfidencePill extends StatelessWidget {
   final bool autoEdgeEnabled;
   final bool hasQuad;
   final bool isLocked;
+  final bool isCapturing;
   final Color activeTeal;
   final AppLocalizations l10n;
 
   @override
   Widget build(BuildContext context) {
     final String text;
-    if (!autoEdgeEnabled) {
+    if (isCapturing) {
+      text = 'Capturing...';
+    } else if (!autoEdgeEnabled) {
       text = l10n.scannerManual;
     } else if (isLocked) {
       text = 'Document Locked — Hold Steady';
@@ -886,6 +930,8 @@ class _StatusConfidencePill extends StatelessWidget {
       ),
       child: Text(
         text,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
         style: TextStyle(
           color: isLocked ? activeTeal : Colors.white,
           fontSize: 12,

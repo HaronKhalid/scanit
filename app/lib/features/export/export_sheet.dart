@@ -1,8 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -19,10 +20,16 @@ enum ExportFormat { pdf, docx }
 
 typedef ExportShareHandler = Future<void> Function(File file, String title);
 typedef ExportFontLoader = Future<PdfExportFontBundle> Function();
+typedef PublicExportSaveHandler = Future<String?> Function(
+  File file,
+  String fileName,
+  String mimeType,
+);
 
 /// Modal bottom sheet allowing users to export a [ScanDocument] as a
 /// Standard/Searchable PDF (with optional watermark) or Word (`.docx`) file,
-/// save it to `VaultStorage.exportRelPath(...)`, and share via `share_plus`.
+/// save it to `VaultStorage.exportRelPath(...)` plus a user-visible location
+/// (`Downloads/ScanIt` on Android 10+ or SAF save dialog), and share via `share_plus`.
 class ExportSheet extends ConsumerStatefulWidget {
   const ExportSheet({
     super.key,
@@ -30,6 +37,7 @@ class ExportSheet extends ConsumerStatefulWidget {
     this.initialFormat = ExportFormat.pdf,
     this.initialWatermark,
     this.shareHandler,
+    this.publicSaveHandler,
     this.fontLoader,
     this.useIsolate = true,
   });
@@ -38,6 +46,7 @@ class ExportSheet extends ConsumerStatefulWidget {
   final ExportFormat initialFormat;
   final WatermarkConfig? initialWatermark;
   final ExportShareHandler? shareHandler;
+  final PublicExportSaveHandler? publicSaveHandler;
   final ExportFontLoader? fontLoader;
   final bool useIsolate;
 
@@ -47,6 +56,7 @@ class ExportSheet extends ConsumerStatefulWidget {
     ExportFormat initialFormat = ExportFormat.pdf,
     WatermarkConfig? initialWatermark,
     ExportShareHandler? shareHandler,
+    PublicExportSaveHandler? publicSaveHandler,
     ExportFontLoader? fontLoader,
     bool useIsolate = true,
   }) {
@@ -60,6 +70,7 @@ class ExportSheet extends ConsumerStatefulWidget {
         initialFormat: initialFormat,
         initialWatermark: initialWatermark,
         shareHandler: shareHandler,
+        publicSaveHandler: publicSaveHandler,
         fontLoader: fontLoader,
         useIsolate: useIsolate,
       ),
@@ -83,6 +94,7 @@ class _ExportSheetState extends ConsumerState<ExportSheet> {
   bool _exporting = false;
   String? _errorMessage;
   File? _savedFile;
+  String? _publicSavedPath;
 
   ScanDocument? _document;
   List<ScanPage> _pages = const [];
@@ -203,6 +215,7 @@ class _ExportSheetState extends ConsumerState<ExportSheet> {
       _exporting = true;
       _errorMessage = null;
       _savedFile = null;
+      _publicSavedPath = null;
     });
 
     try {
@@ -214,7 +227,11 @@ class _ExportSheetState extends ConsumerState<ExportSheet> {
       final safeTitle = _sanitizeFileName(doc.title);
       final stamp = DateTime.now().millisecondsSinceEpoch;
       final ext = _format == ExportFormat.pdf ? 'pdf' : 'docx';
-      final exportRel = vault.exportRelPath('${safeTitle}_$stamp.$ext');
+      final fileName = '${safeTitle}_$stamp.$ext';
+      final mimeType = _format == ExportFormat.pdf
+          ? 'application/pdf'
+          : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+      final exportRel = vault.exportRelPath(fileName);
       final outFile = await vault.resolveFile(exportRel);
 
       if (_format == ExportFormat.pdf) {
@@ -357,15 +374,21 @@ class _ExportSheetState extends ConsumerState<ExportSheet> {
         );
       }
 
+      String? publicSavedPath;
       if (shareAfter) {
         final handler = widget.shareHandler ?? _defaultShareHandler;
         await handler(outFile, doc.title);
+      } else {
+        final saveHandler =
+            widget.publicSaveHandler ?? _defaultPublicSaveHandler;
+        publicSavedPath = await saveHandler(outFile, fileName, mimeType);
       }
 
       if (!mounted) return;
       setState(() {
         _exporting = false;
         _savedFile = outFile;
+        _publicSavedPath = publicSavedPath;
       });
     } catch (e) {
       if (!mounted) return;
@@ -373,6 +396,61 @@ class _ExportSheetState extends ConsumerState<ExportSheet> {
         _exporting = false;
         _errorMessage = 'Export failed: $e';
       });
+    }
+  }
+
+  static const MethodChannel _exportChannel = MethodChannel(
+    'com.scanit.app/exports',
+  );
+
+  static Future<String?> _defaultPublicSaveHandler(
+    File file,
+    String fileName,
+    String mimeType,
+  ) async {
+    try {
+      final res = await _exportChannel.invokeMapMethod<String, dynamic>(
+        'saveToDownloads',
+        <String, dynamic>{
+          'sourcePath': file.path,
+          'fileName': fileName,
+          'mimeType': mimeType,
+        },
+      );
+      final displayPath = res?['displayPath'] as String?;
+      if (displayPath != null && displayPath.trim().isNotEmpty) {
+        return displayPath.trim();
+      }
+    } on MissingPluginException {
+      // Fallback to SAF / desktop save dialog below.
+    } on PlatformException catch (e) {
+      if (e.code != 'UNSUPPORTED_API') {
+        rethrow;
+      }
+    }
+
+    try {
+      final bytes = await file.readAsBytes();
+      final savedUri = await FilePicker.saveFile(
+        dialogTitle: 'Save $fileName',
+        fileName: fileName,
+        bytes: bytes,
+        mimeType: mimeType,
+      );
+      if (savedUri == null) return null;
+      if (savedUri.scheme == 'file') {
+        return savedUri.toFilePath();
+      }
+      final seg = savedUri.pathSegments.isNotEmpty
+          ? savedUri.pathSegments.last
+          : fileName;
+      return seg.isNotEmpty ? seg : fileName;
+    } on MissingPluginException {
+      return null;
+    } on UnimplementedError {
+      return null;
+    } on UnsupportedError {
+      return null;
     }
   }
 
@@ -434,12 +512,20 @@ class _ExportSheetState extends ConsumerState<ExportSheet> {
                   ButtonSegment<ExportFormat>(
                     value: ExportFormat.pdf,
                     icon: const Icon(Icons.picture_as_pdf_outlined),
-                    label: Text(l10n.actionExportPdf),
+                    label: Text(
+                      l10n.actionExportPdf,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                   ButtonSegment<ExportFormat>(
                     value: ExportFormat.docx,
                     icon: const Icon(Icons.description_outlined),
-                    label: Text(l10n.actionExportDocx),
+                    label: Text(
+                      l10n.actionExportDocx,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                 ],
                 selected: {_format},
@@ -449,6 +535,7 @@ class _ExportSheetState extends ConsumerState<ExportSheet> {
                         setState(() {
                           _format = selection.first;
                           _savedFile = null;
+                          _publicSavedPath = null;
                         });
                       },
               ),
@@ -531,7 +618,10 @@ class _ExportSheetState extends ConsumerState<ExportSheet> {
                       const SizedBox(width: ScanItTokens.spaceSm),
                       Expanded(
                         child: Text(
-                          'Saved to vault: ${_savedFile!.uri.pathSegments.last}',
+                          _publicSavedPath != null &&
+                                  _publicSavedPath!.isNotEmpty
+                              ? 'Saved to $_publicSavedPath'
+                              : 'Saved to vault: ${_savedFile!.uri.pathSegments.last}',
                           style: theme.textTheme.bodyMedium?.copyWith(
                             color: tokens.statusSuccess,
                           ),

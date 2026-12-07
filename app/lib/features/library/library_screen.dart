@@ -498,7 +498,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     final textScale = MediaQuery.textScalerOf(context)
         .scale(1.0)
         .clamp(1.0, 1.6);
-    final mainAxisExtent = thumbHeight + (116.0 * textScale);
+    final mainAxisExtent = thumbHeight + (124.0 * textScale);
 
     return GridView.builder(
       padding: const EdgeInsets.all(horizontalPad),
@@ -865,7 +865,9 @@ class _BrandTitle extends StatelessWidget {
       children: [
         SvgPicture.asset('assets/icons/scanit_mark.svg', width: 28, height: 28),
         const SizedBox(width: ScanItTokens.spaceSm),
-        Text(title),
+        Flexible(
+          child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+        ),
       ],
     );
   }
@@ -1066,7 +1068,7 @@ class _DocumentListTile extends StatelessWidget {
                     const SizedBox(height: ScanItTokens.spaceXs),
                     Row(
                       children: [
-                        Flexible(
+                        Expanded(
                           child: Text(
                             _formatDocumentMeta(context, document),
                             style: Theme.of(context).textTheme.bodySmall,

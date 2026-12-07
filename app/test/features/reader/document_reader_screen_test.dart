@@ -422,4 +422,93 @@ void main() {
       expect(find.text('Edited Title'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    '360x780 narrow phone: reader header, search bar, and bottom controls render without overlap or overflow',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 780);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      registerCleanup(tester);
+
+      await tester.runAsync(() async {
+        final pdfDoc = pw.Document();
+        pdfDoc.addPage(
+          pw.Page(
+            pageFormat: pw_pdf.PdfPageFormat.a4,
+            build: (_) => pw.Center(child: pw.Text('Narrow Page One')),
+          ),
+        );
+        pdfDoc.addPage(
+          pw.Page(
+            pageFormat: pw_pdf.PdfPageFormat.a4,
+            build: (_) => pw.Center(child: pw.Text('Narrow Page Two')),
+          ),
+        );
+        final pdfBytes = await pdfDoc.save();
+        final pdfRel = vault.importedPdfRelPath('doc_narrow_reader');
+        await vault.writeBytesAtomic(pdfRel, pdfBytes);
+
+        final now = DateTime.fromMillisecondsSinceEpoch(1700000000000);
+        await repo.insertDocumentWithPages(
+          ScanDocument(
+            id: 'doc_narrow_reader',
+            title: 'Very Long Narrow Document Title For 360dp',
+            sourceType: DocumentSourceType.importedPdf,
+            importedPdfRelPath: pdfRel,
+            pageCount: 2,
+            byteSize: pdfBytes.length,
+            createdAt: now,
+            updatedAt: now,
+          ),
+          const [],
+        );
+      });
+
+      final fakeRenderer = FakePdfPageRenderer(pageCount: 2);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            databaseHelperProvider.overrideWithValue(dbHelper),
+            vaultStorageProvider.overrideWithValue(vault),
+            libraryRepositoryProvider.overrideWithValue(repo),
+            pdfPageRendererProvider.overrideWithValue(fakeRenderer),
+          ],
+          child: MaterialApp(
+            theme: ScanItTheme.light(),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: const DocumentReaderScreen(documentId: 'doc_narrow_reader'),
+          ),
+        ),
+      );
+      await _pumpAsyncIo(
+        tester,
+        waitForSpinner: true,
+        waitForFinder: find.text('Page 1 of 2'),
+      );
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('Page 1 of 2'), findsOneWidget);
+      expect(find.text('100%'), findsOneWidget);
+
+      // Verify Page 1 of 2 indicator and 100% zoom label do not overlap on 360dp.
+      final pageRect = tester.getRect(find.text('Page 1 of 2'));
+      final zoomRect = tester.getRect(find.text('100%'));
+      expect(pageRect.overlaps(zoomRect), isFalse);
+
+      // Open search bar on 360dp and verify 1 / 2 counter does not overlap TextField.
+      await tester.tap(find.byIcon(Icons.search));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.enterText(find.byType(TextField), 'Narrow');
+      await _pumpAsyncIo(tester, waitForFinder: find.text('1 / 2'));
+
+      expect(find.text('1 / 2'), findsOneWidget);
+      final fieldRect = tester.getRect(find.byType(TextField));
+      final counterRect = tester.getRect(find.text('1 / 2'));
+      expect(fieldRect.overlaps(counterRect), isFalse);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

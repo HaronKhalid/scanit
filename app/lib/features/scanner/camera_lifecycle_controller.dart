@@ -61,6 +61,7 @@ class _CameraXBackendSession implements CameraBackendSession {
   _CameraXBackendSession(this._controller);
 
   final CameraController _controller;
+  bool Function()? canAcceptFrame;
 
   @override
   Size? get previewSize => _controller.value.previewSize;
@@ -91,6 +92,9 @@ class _CameraXBackendSession implements CameraBackendSession {
     }
     return _controller.startImageStream((CameraImage image) {
       if (image.planes.isEmpty) return;
+      if (canAcceptFrame != null && !canAcceptFrame!()) {
+        return;
+      }
       final yPlane = image.planes.first;
       onFrame(
         CameraFrameData(
@@ -187,6 +191,7 @@ class CameraLifecycleController extends ChangeNotifier
   DateTime? _lastFrameProcessedAt;
   Timer? _inactivityTimer;
   int _droppedFrameCount = 0;
+  QuadPoints? _frozenQuad;
 
   CameraLifecycleState get state => _state;
   CameraReleaseReason get releaseReason => _releaseReason;
@@ -200,7 +205,8 @@ class CameraLifecycleController extends ChangeNotifier
       _state == CameraLifecycleState.paused &&
       _releaseReason == CameraReleaseReason.inactivity;
   String? get errorMessage => _errorMessage;
-  QuadPoints? get detectedQuad => _edgeDetector.smoothedQuad;
+  QuadPoints? get detectedQuad =>
+      _isCapturing ? _frozenQuad : _edgeDetector.smoothedQuad;
   bool get isEdgeLockStable => _edgeDetector.isStableLock;
   Size? get previewSize => _session?.previewSize;
   int get droppedFrameCount => _droppedFrameCount;
@@ -281,6 +287,9 @@ class CameraLifecycleController extends ChangeNotifier
   Future<void> _startLumaStream() async {
     final session = _session;
     if (session == null || _state != CameraLifecycleState.active) return;
+    if (session is _CameraXBackendSession) {
+      session.canAcceptFrame = _canAcceptIncomingFrame;
+    }
     try {
       await session.startImageStream(_handleIncomingFrame);
     } catch (_) {
@@ -288,8 +297,25 @@ class CameraLifecycleController extends ChangeNotifier
     }
   }
 
+  bool _canAcceptIncomingFrame() {
+    if (_state != CameraLifecycleState.active ||
+        !_autoEdgeEnabled ||
+        _isCapturing ||
+        _isDetecting) {
+      return false;
+    }
+    final now = _clock();
+    final last = _lastFrameProcessedAt;
+    if (last != null && now.difference(last) < minFrameInterval) {
+      return false;
+    }
+    return true;
+  }
+
   void _handleIncomingFrame(CameraFrameData frame) {
-    if (_state != CameraLifecycleState.active || !_autoEdgeEnabled) {
+    if (_state != CameraLifecycleState.active ||
+        !_autoEdgeEnabled ||
+        _isCapturing) {
       _droppedFrameCount++;
       return;
     }
@@ -323,7 +349,7 @@ class CameraLifecycleController extends ChangeNotifier
       );
     } finally {
       _isDetecting = false;
-      if (_state != CameraLifecycleState.disposed) {
+      if (_state != CameraLifecycleState.disposed && !_isCapturing) {
         notifyListeners();
       }
     }
@@ -383,11 +409,13 @@ class CameraLifecycleController extends ChangeNotifier
     }
 
     recordUserActivity();
+    _frozenQuad = _edgeDetector.smoothedQuad;
     _isCapturing = true;
     notifyListeners();
     try {
       return await session.takePicture();
     } finally {
+      _frozenQuad = null;
       _isCapturing = false;
       if (_state != CameraLifecycleState.disposed) {
         notifyListeners();
@@ -413,14 +441,20 @@ class CameraLifecycleController extends ChangeNotifier
   void didChangeAppLifecycleState(AppLifecycleState state) {
     switch (state) {
       case AppLifecycleState.inactive:
+        // Ignore transient inactive states (permission dialogs, notification
+        // shade, route transitions) so camera does not pause prematurely.
+        break;
       case AppLifecycleState.paused:
       case AppLifecycleState.hidden:
       case AppLifecycleState.detached:
         unawaited(disposeCamera(reason: CameraReleaseReason.lifecycle));
       case AppLifecycleState.resumed:
-        // Wait for explicit user action or active route rather than auto-opening
-        // unexpectedly when paused by watchdog.
-        break;
+        if (_state == CameraLifecycleState.paused &&
+            !_permissionDenied &&
+            _releaseReason != CameraReleaseReason.routeExit &&
+            _releaseReason != CameraReleaseReason.disposed) {
+          unawaited(resumeFromPause());
+        }
     }
   }
 
@@ -436,6 +470,7 @@ class CameraLifecycleController extends ChangeNotifier
     _session = null;
     _isDetecting = false;
     _isCapturing = false;
+    _frozenQuad = null;
 
     if (_state != CameraLifecycleState.disposed) {
       _state = CameraLifecycleState.paused;

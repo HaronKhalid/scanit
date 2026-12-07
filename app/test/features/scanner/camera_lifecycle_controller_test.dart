@@ -106,12 +106,25 @@ void main() {
       expect(controller.state, CameraLifecycleState.disposed);
     });
 
-    test('initializes with FlashMode.off and disposes immediately on lifecycle events', () async {
+    test('initializes with FlashMode.off, ignores inactive, releases on pause/hidden/detached, and auto-resumes', () async {
       TestWidgetsFlutterBinding.ensureInitialized();
+
+      // AppLifecycleState.inactive must NOT prematurely pause the active camera.
+      final inactiveBackend = FakeCameraBackend();
+      final inactiveController = CameraLifecycleController(
+        backend: inactiveBackend,
+      );
+      await inactiveController.initialize();
+      expect(inactiveController.state, CameraLifecycleState.active);
+      inactiveController.didChangeAppLifecycleState(AppLifecycleState.inactive);
+      await Future<void>.delayed(Duration.zero);
+      expect(inactiveController.state, CameraLifecycleState.active);
+      expect(inactiveController.hasActiveSession, isTrue);
+      expect(inactiveBackend.createdSessions.single.disposeCount, 0);
+      inactiveController.dispose();
 
       for (final lifecycleState in [
         AppLifecycleState.paused,
-        AppLifecycleState.inactive,
         AppLifecycleState.hidden,
         AppLifecycleState.detached,
       ]) {
@@ -132,6 +145,15 @@ void main() {
         expect(controller.hasActiveSession, isFalse);
         expect(backend.createdSessions.single.stopStreamCount, 1);
         expect(backend.createdSessions.single.disposeCount, 1);
+
+        if (lifecycleState != AppLifecycleState.detached) {
+          // Resuming automatically re-initializes a fresh hardware session.
+          controller.didChangeAppLifecycleState(AppLifecycleState.resumed);
+          await Future<void>.delayed(Duration.zero);
+          expect(controller.state, CameraLifecycleState.active);
+          expect(controller.hasActiveSession, isTrue);
+          expect(backend.createCount, 2);
+        }
 
         controller.dispose();
       }
@@ -259,5 +281,92 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       controller.dispose();
     });
+
+    test('capturePhoto freezes detectedQuad and drops incoming lumaY8 frames while capturing', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      var now = DateTime(2026, 12, 7, 10, 0, 0);
+      var detectCalls = 0;
+      const initialQuad = QuadPoints(
+        topLeft: NormPoint(0.1, 0.1),
+        topRight: NormPoint(0.9, 0.1),
+        bottomRight: NormPoint(0.9, 0.9),
+        bottomLeft: NormPoint(0.1, 0.9),
+      );
+
+      final detector = EdgeDetector(
+        detectorOverride:
+            (
+              bytes, {
+              int? width,
+              int? height,
+              int? rowStride,
+              ImageBufferFormat format = ImageBufferFormat.encoded,
+            }) async {
+              detectCalls++;
+              return initialQuad;
+            },
+      );
+
+      final captureCompleter = Completer<String>();
+      final backend = _DelayedCaptureBackend(captureCompleter.future);
+      final controller = CameraLifecycleController(
+        backend: backend,
+        edgeDetector: detector,
+        clock: () => now,
+      );
+      await controller.initialize();
+
+      final frame = CameraFrameData(
+        width: 64,
+        height: 48,
+        lumaBytes: Uint8List(64 * 48),
+        rowStride: 64,
+      );
+
+      controller.onFrameForTest(frame);
+      await Future<void>.delayed(Duration.zero);
+      expect(detectCalls, 1);
+      expect(controller.detectedQuad, initialQuad);
+
+      final captureFuture = controller.capturePhoto();
+      expect(controller.isCapturing, isTrue);
+      expect(controller.detectedQuad, initialQuad);
+
+      // Frame arriving during capture must be dropped immediately.
+      now = now.add(const Duration(milliseconds: 400));
+      controller.onFrameForTest(frame);
+      expect(detectCalls, 1);
+      expect(controller.droppedFrameCount, 1);
+
+      captureCompleter.complete('/tmp/snap.jpg');
+      expect(await captureFuture, '/tmp/snap.jpg');
+      expect(controller.isCapturing, isFalse);
+
+      controller.dispose();
+    });
   });
+}
+
+class _DelayedCaptureSession extends FakeCameraBackendSession {
+  _DelayedCaptureSession(this.captureFuture);
+  final Future<String> captureFuture;
+
+  @override
+  Future<String> takePicture() => captureFuture;
+}
+
+class _DelayedCaptureBackend extends FakeCameraBackend {
+  _DelayedCaptureBackend(this.captureFuture);
+  final Future<String> captureFuture;
+
+  @override
+  Future<CameraBackendSession?> createAndInitializeSession({
+    required ResolutionPreset resolutionPreset,
+    required FlashMode initialFlashMode,
+  }) async {
+    createCount++;
+    final session = _DelayedCaptureSession(captureFuture);
+    createdSessions.add(session);
+    return session;
+  }
 }
