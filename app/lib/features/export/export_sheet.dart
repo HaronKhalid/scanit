@@ -1,0 +1,509 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:share_plus/share_plus.dart';
+
+import '../../core/models/models.dart';
+import '../../core/storage/library_repository.dart';
+import '../../core/storage/vault_storage.dart';
+import '../../core/theme/scanit_tokens.dart';
+import '../../l10n/app_localizations.dart';
+import 'docx_export_service.dart';
+import 'pdf_export_service.dart';
+
+enum ExportFormat { pdf, docx }
+
+typedef ExportShareHandler = Future<void> Function(File file, String title);
+typedef ExportFontLoader = Future<PdfExportFontBundle> Function();
+
+/// Modal bottom sheet allowing users to export a [ScanDocument] as a
+/// Standard/Searchable PDF (with optional watermark) or Word (`.docx`) file,
+/// save it to `VaultStorage.exportRelPath(...)`, and share via `share_plus`.
+class ExportSheet extends ConsumerStatefulWidget {
+  const ExportSheet({
+    super.key,
+    required this.documentId,
+    this.initialFormat = ExportFormat.pdf,
+    this.shareHandler,
+    this.fontLoader,
+  });
+
+  final String documentId;
+  final ExportFormat initialFormat;
+  final ExportShareHandler? shareHandler;
+  final ExportFontLoader? fontLoader;
+
+  static Future<File?> show(
+    BuildContext context, {
+    required String documentId,
+    ExportFormat initialFormat = ExportFormat.pdf,
+    ExportShareHandler? shareHandler,
+    ExportFontLoader? fontLoader,
+  }) {
+    return showModalBottomSheet<File>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (_) => ExportSheet(
+        documentId: documentId,
+        initialFormat: initialFormat,
+        shareHandler: shareHandler,
+        fontLoader: fontLoader,
+      ),
+    );
+  }
+
+  @override
+  ConsumerState<ExportSheet> createState() => _ExportSheetState();
+}
+
+class _ExportSheetState extends ConsumerState<ExportSheet> {
+  late ExportFormat _format;
+  bool _searchableOcr = true;
+  bool _includeWatermark = false;
+  bool _includeDocxImages = true;
+  final TextEditingController _watermarkController = TextEditingController(
+    text: 'CONFIDENTIAL',
+  );
+
+  bool _loadingDoc = true;
+  bool _exporting = false;
+  String? _errorMessage;
+  File? _savedFile;
+
+  ScanDocument? _document;
+  List<ScanPage> _pages = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _format = widget.initialFormat;
+    _loadDocument();
+  }
+
+  @override
+  void dispose() {
+    _watermarkController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadDocument() async {
+    try {
+      final repo = ref.read(libraryRepositoryProvider);
+      final doc = await repo.getDocument(widget.documentId);
+      final pages = doc == null
+          ? const <ScanPage>[]
+          : await repo.getPagesForDocument(doc.id);
+      if (!mounted) return;
+      setState(() {
+        _document = doc;
+        _pages = pages;
+        _loadingDoc = false;
+        if (doc == null) {
+          _errorMessage = 'Document not found.';
+        }
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loadingDoc = false;
+        _errorMessage = 'Failed to load document: $e';
+      });
+    }
+  }
+
+  Future<Map<String, OcrPageResult>> _loadOcrResults(
+    VaultStorage vault,
+    List<ScanPage> pages,
+  ) async {
+    final results = <String, OcrPageResult>{};
+    for (final page in pages) {
+      final rel = page.ocrJsonRelPath;
+      if (rel != null && rel.isNotEmpty) {
+        final file = await vault.resolveFile(rel);
+        if (file.existsSync()) {
+          try {
+            final decoded =
+                jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+            results[page.id] = OcrPageResult.fromJson(decoded);
+            continue;
+          } catch (_) {
+            // Fall through to ocrPlainText fallback.
+          }
+        }
+      }
+      if (page.ocrPlainText.trim().isNotEmpty) {
+        final text = page.ocrPlainText.trim();
+        results[page.id] = OcrPageResult(
+          language: PdfExportService.containsArabicOrUrdu(text)
+              ? OcrLanguage.urd
+              : OcrLanguage.eng,
+          fullText: text,
+          words: const [],
+          durationMs: 0,
+        );
+      }
+    }
+    return results;
+  }
+
+  Future<Map<String, Uint8List>> _loadSignaturePngs(
+    VaultStorage vault,
+    LibraryRepository repo,
+    List<ScanPage> pages,
+  ) async {
+    final neededIds = <String>{};
+    for (final page in pages) {
+      final anns = PageAnnotation.listFromJsonString(page.annotationsJson);
+      for (final ann in anns) {
+        if (ann is SignatureAnnotation) {
+          neededIds.add(ann.signatureAssetId);
+        }
+      }
+    }
+    if (neededIds.isEmpty) return const {};
+
+    final assets = await repo.listSignatures();
+    final map = <String, Uint8List>{};
+    for (final asset in assets) {
+      if (!neededIds.contains(asset.id)) continue;
+      final file = await vault.resolveFile(asset.imageRelPath);
+      if (file.existsSync()) {
+        map[asset.id] = await file.readAsBytes();
+      }
+    }
+    return map;
+  }
+
+  Future<void> _runExport({required bool shareAfter}) async {
+    final doc = _document;
+    if (doc == null || _exporting) return;
+
+    setState(() {
+      _exporting = true;
+      _errorMessage = null;
+      _savedFile = null;
+    });
+
+    try {
+      final vault = ref.read(vaultStorageProvider);
+      final repo = ref.read(libraryRepositoryProvider);
+      final vaultRoot = await vault.getVaultRoot();
+      final ocrResults = await _loadOcrResults(vault, _pages);
+
+      final safeTitle = _sanitizeFileName(doc.title);
+      final stamp = DateTime.now().millisecondsSinceEpoch;
+      final ext = _format == ExportFormat.pdf ? 'pdf' : 'docx';
+      final exportRel = vault.exportRelPath('${safeTitle}_$stamp.$ext');
+      final outFile = await vault.resolveFile(exportRel);
+
+      if (_format == ExportFormat.pdf) {
+        final pdfService = ref.read(pdfExportServiceProvider);
+        final fonts =
+            await (widget.fontLoader ?? PdfExportFontBundle.loadFromAssets)();
+        final watermark = _includeWatermark
+            ? WatermarkConfig(
+                enabled: true,
+                text: _watermarkController.text.trim().isEmpty
+                    ? 'CONFIDENTIAL'
+                    : _watermarkController.text.trim(),
+                opacity: 0.22,
+                angleDegrees: -35,
+                fontSize: 32,
+                tiled: false,
+              )
+            : null;
+
+        if (doc.sourceType == DocumentSourceType.importedPdf &&
+            doc.importedPdfRelPath != null &&
+            doc.importedPdfRelPath!.isNotEmpty) {
+          final srcFile = await vault.resolveFile(doc.importedPdfRelPath!);
+          if (srcFile.existsSync()) {
+            final srcBytes = await srcFile.readAsBytes();
+            if (_searchableOcr && ocrResults.isNotEmpty) {
+              final ocrByIndex = <int, OcrPageResult>{};
+              for (final page in _pages) {
+                final ocr = ocrResults[page.id];
+                if (ocr != null) {
+                  ocrByIndex[page.pageIndex] = ocr;
+                }
+              }
+              final injected = await pdfService.injectOcrLayerToPdfBytes(
+                sourcePdfBytes: srcBytes,
+                ocrByPageIndex: ocrByIndex,
+                fonts: fonts,
+              );
+              await vault.writeBytesAtomic(exportRel, injected);
+            } else {
+              await vault.writeBytesAtomic(exportRel, srcBytes);
+            }
+          } else {
+            final sigPngs = await _loadSignaturePngs(vault, repo, _pages);
+            await pdfService.exportToFile(
+              document: doc,
+              pages: _pages,
+              fonts: fonts,
+              outputPath: outFile.path,
+              ocrResults: ocrResults,
+              signaturePngs: sigPngs,
+              vaultRootPath: vaultRoot.path,
+              options: PdfExportOptions(
+                searchableOcr: _searchableOcr,
+                watermark: watermark,
+              ),
+            );
+          }
+        } else {
+          final sigPngs = await _loadSignaturePngs(vault, repo, _pages);
+          await pdfService.exportToFile(
+            document: doc,
+            pages: _pages,
+            fonts: fonts,
+            outputPath: outFile.path,
+            ocrResults: ocrResults,
+            signaturePngs: sigPngs,
+            vaultRootPath: vaultRoot.path,
+            options: PdfExportOptions(
+              searchableOcr: _searchableOcr,
+              watermark: watermark,
+            ),
+          );
+        }
+      } else {
+        final docxService = ref.read(docxExportServiceProvider);
+        await docxService.exportToFile(
+          document: doc,
+          pages: _pages,
+          outputPath: outFile.path,
+          ocrResults: ocrResults,
+          vaultRootPath: vaultRoot.path,
+          includeImages: _includeDocxImages,
+          includeOcrText: true,
+        );
+      }
+
+      if (shareAfter) {
+        final handler = widget.shareHandler ?? _defaultShareHandler;
+        await handler(outFile, doc.title);
+      }
+
+      if (!mounted) return;
+      setState(() {
+        _exporting = false;
+        _savedFile = outFile;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _exporting = false;
+        _errorMessage = 'Export failed: $e';
+      });
+    }
+  }
+
+  static Future<void> _defaultShareHandler(File file, String title) async {
+    await SharePlus.instance.share(
+      ShareParams(files: [XFile(file.path)], subject: title),
+    );
+  }
+
+  static String _sanitizeFileName(String raw) {
+    final cleaned = raw
+        .trim()
+        .replaceAll(RegExp(r'[\\/:*?"<>|]+'), '_')
+        .replaceAll(RegExp(r'\s+'), '_');
+    return cleaned.isEmpty ? 'scanit_document' : cleaned;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.scanItTokens;
+    final theme = Theme.of(context);
+    final l10n = AppLocalizations.of(context);
+    final doc = _document;
+
+    return Padding(
+      padding: EdgeInsets.only(
+        left: ScanItTokens.spaceLg,
+        right: ScanItTokens.spaceLg,
+        bottom: MediaQuery.viewInsetsOf(context).bottom + ScanItTokens.spaceLg,
+      ),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.ios_share_outlined, color: tokens.brandPrimary),
+                const SizedBox(width: ScanItTokens.spaceSm),
+                Expanded(
+                  child: Text(
+                    doc == null ? 'Export Document' : 'Export "${doc.title}"',
+                    style: theme.textTheme.titleLarge,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: ScanItTokens.spaceMd),
+            if (_loadingDoc)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: ScanItTokens.spaceXxl),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else ...[
+              SegmentedButton<ExportFormat>(
+                segments: [
+                  ButtonSegment<ExportFormat>(
+                    value: ExportFormat.pdf,
+                    icon: const Icon(Icons.picture_as_pdf_outlined),
+                    label: Text(l10n.actionExportPdf),
+                  ),
+                  ButtonSegment<ExportFormat>(
+                    value: ExportFormat.docx,
+                    icon: const Icon(Icons.description_outlined),
+                    label: Text(l10n.actionExportDocx),
+                  ),
+                ],
+                selected: {_format},
+                onSelectionChanged: _exporting
+                    ? null
+                    : (selection) {
+                        setState(() {
+                          _format = selection.first;
+                          _savedFile = null;
+                        });
+                      },
+              ),
+              const SizedBox(height: ScanItTokens.spaceMd),
+              if (_format == ExportFormat.pdf) ...[
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Searchable OCR PDF'),
+                  subtitle: const Text(
+                    'Embeds invisible English & Urdu Unicode text layer',
+                  ),
+                  value: _searchableOcr,
+                  onChanged: _exporting
+                      ? null
+                      : (v) => setState(() => _searchableOcr = v),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Add Watermark'),
+                  subtitle: const Text('Stamps angled watermark across pages'),
+                  value: _includeWatermark,
+                  onChanged: _exporting
+                      ? null
+                      : (v) => setState(() => _includeWatermark = v),
+                ),
+                if (_includeWatermark) ...[
+                  const SizedBox(height: ScanItTokens.spaceXs),
+                  TextField(
+                    controller: _watermarkController,
+                    enabled: !_exporting,
+                    decoration: const InputDecoration(
+                      labelText: 'Watermark text',
+                      hintText: 'CONFIDENTIAL',
+                    ),
+                  ),
+                ],
+              ] else ...[
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Include Scan Images'),
+                  subtitle: const Text(
+                    'Embeds page scans above editable OCR paragraphs',
+                  ),
+                  value: _includeDocxImages,
+                  onChanged: _exporting
+                      ? null
+                      : (v) => setState(() => _includeDocxImages = v),
+                ),
+              ],
+              if (_errorMessage != null) ...[
+                const SizedBox(height: ScanItTokens.spaceSm),
+                Container(
+                  padding: const EdgeInsets.all(ScanItTokens.spaceMd),
+                  decoration: BoxDecoration(
+                    color: tokens.statusDangerContainer,
+                    borderRadius: BorderRadius.circular(ScanItTokens.radiusSm),
+                  ),
+                  child: Text(
+                    _errorMessage!,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: tokens.statusDanger,
+                    ),
+                  ),
+                ),
+              ],
+              if (_savedFile != null) ...[
+                const SizedBox(height: ScanItTokens.spaceSm),
+                Container(
+                  padding: const EdgeInsets.all(ScanItTokens.spaceMd),
+                  decoration: BoxDecoration(
+                    color: tokens.statusSuccessContainer,
+                    borderRadius: BorderRadius.circular(ScanItTokens.radiusSm),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.check_circle_outline,
+                        color: tokens.statusSuccess,
+                      ),
+                      const SizedBox(width: ScanItTokens.spaceSm),
+                      Expanded(
+                        child: Text(
+                          'Saved to vault: ${_savedFile!.uri.pathSegments.last}',
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: tokens.statusSuccess,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              const SizedBox(height: ScanItTokens.spaceLg),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: _exporting || doc == null
+                          ? null
+                          : () => _runExport(shareAfter: false),
+                      icon: _exporting
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.save_alt_outlined),
+                      label: Text(l10n.actionSave),
+                    ),
+                  ),
+                  const SizedBox(width: ScanItTokens.spaceMd),
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: _exporting || doc == null
+                          ? null
+                          : () => _runExport(shareAfter: true),
+                      icon: const Icon(Icons.share_outlined),
+                      label: Text(l10n.actionShare),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
