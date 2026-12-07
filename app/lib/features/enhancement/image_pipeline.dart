@@ -1,0 +1,1636 @@
+import 'dart:io';
+import 'dart:isolate';
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import 'package:image/image.dart' as img;
+import 'package:vector_math/vector_math_64.dart';
+
+import '../../core/models/enhancement_params.dart';
+
+/// Input pixel buffer format for [detectDocumentQuad].
+enum ImageBufferFormat { encoded, rgba8888, lumaY8 }
+
+/// Request payload sent to the background worker isolate for page processing.
+class ProcessPageRequest {
+  const ProcessPageRequest({
+    required this.sourcePath,
+    required this.outputPath,
+    required this.thumbPath,
+    required this.params,
+    this.maxOutputDim = 2480,
+    this.jpegQuality = 92,
+  });
+
+  final String sourcePath;
+  final String outputPath;
+  final String thumbPath;
+  final EnhancementParams params;
+  final int maxOutputDim;
+  final int jpegQuality;
+}
+
+/// Result returned by [processPageInIsolate].
+class ProcessedImageResult {
+  const ProcessedImageResult({
+    required this.width,
+    required this.height,
+    required this.byteSize,
+  });
+
+  final int width;
+  final int height;
+  final int byteSize;
+}
+
+/// Detects a document quadrilateral inside a background [Isolate].
+///
+/// Supports compressed [ImageBufferFormat.encoded] bytes, raw
+/// [ImageBufferFormat.rgba8888] buffers, and Android CameraX
+/// [ImageBufferFormat.lumaY8] Y-plane buffers with optional [rowStride].
+/// Returns `null` if no valid quadrilateral covering at least 12% of the frame
+/// with interior angles in `[35°, 145°]` is detected.
+Future<QuadPoints?> detectDocumentQuad(
+  Uint8List bytes, {
+  int? width,
+  int? height,
+  int? rowStride,
+  ImageBufferFormat format = ImageBufferFormat.encoded,
+  bool useIsolate = true,
+}) {
+  if (!useIsolate) {
+    return Future<QuadPoints?>.value(
+      _detectDocumentQuadSync(
+        bytes,
+        width: width,
+        height: height,
+        rowStride: rowStride,
+        format: format,
+      ),
+    );
+  }
+  return Isolate.run(
+    () => _detectDocumentQuadSync(
+      bytes,
+      width: width,
+      height: height,
+      rowStride: rowStride,
+      format: format,
+    ),
+  );
+}
+
+/// Runs the full non-destructive enhancement pipeline inside a background [Isolate]
+/// and atomically writes the processed JPEG and 300px thumbnail to disk.
+Future<ProcessedImageResult> processPageInIsolate(
+  ProcessPageRequest request, {
+  bool useIsolate = true,
+}) {
+  if (!useIsolate) {
+    return Future<ProcessedImageResult>.value(_processPageSync(request));
+  }
+  return Isolate.run(() => _processPageSync(request));
+}
+
+// ============================================================================
+// Edge / Quadrilateral Detection Pipeline
+// ============================================================================
+
+const int _detectMaxDim = 360;
+const double _minQuadAreaRatio = 0.12;
+const double _minAngleDeg = 35.0;
+const double _maxAngleDeg = 145.0;
+
+class _LumaPlane {
+  const _LumaPlane(this.data, this.width, this.height);
+
+  final Uint8List data;
+  final int width;
+  final int height;
+}
+
+QuadPoints? _detectDocumentQuadSync(
+  Uint8List bytes, {
+  int? width,
+  int? height,
+  int? rowStride,
+  required ImageBufferFormat format,
+}) {
+  if (bytes.isEmpty) return null;
+
+  final plane = _extractDownscaledLuma(
+    bytes,
+    width: width,
+    height: height,
+    rowStride: rowStride,
+    format: format,
+    maxDim: _detectMaxDim,
+  );
+  if (plane == null || plane.width < 16 || plane.height < 16) {
+    return null;
+  }
+
+  final w = plane.width;
+  final h = plane.height;
+
+  // 1. Gaussian blur (5x5 separable) to suppress sensor noise & fine text.
+  final blurred = _gaussianBlur5x5(plane.data, w, h);
+
+  // 2. Sobel gradient magnitude.
+  final grad = _sobelMagnitude(blurred, w, h);
+
+  // 3. Adaptive gradient thresholding + 3x3 dilation to close micro corner gaps.
+  final edgeMask = _thresholdEdges(grad, w, h);
+  final dilated = _dilate3x3(edgeMask, w, h);
+
+  // 4. Connected components -> convex hull -> 4-vertex quad fit.
+  final quadFromEdges = _findBestQuadFromMask(dilated, w, h);
+  if (quadFromEdges != null) {
+    return quadFromEdges;
+  }
+
+  // 5. Fallback: Otsu bright foreground segmentation for low-gradient pages.
+  final fgMask = _otsuForegroundMask(blurred, w, h);
+  return _findBestQuadFromMask(fgMask, w, h);
+}
+
+_LumaPlane? _extractDownscaledLuma(
+  Uint8List bytes, {
+  int? width,
+  int? height,
+  int? rowStride,
+  required ImageBufferFormat format,
+  required int maxDim,
+}) {
+  switch (format) {
+    case ImageBufferFormat.encoded:
+      final decoded = img.decodeImage(bytes);
+      if (decoded == null) return null;
+      final oriented = img.bakeOrientation(decoded);
+      final srcW = oriented.width;
+      final srcH = oriented.height;
+      if (srcW <= 0 || srcH <= 0) return null;
+
+      final scale = math.min(1.0, maxDim / math.max(srcW, srcH));
+      final dstW = math.max(1, (srcW * scale).round());
+      final dstH = math.max(1, (srcH * scale).round());
+      final resized = (dstW == srcW && dstH == srcH)
+          ? oriented
+          : img.copyResize(
+              oriented,
+              width: dstW,
+              height: dstH,
+              interpolation: img.Interpolation.linear,
+            );
+
+      final out = Uint8List(dstW * dstH);
+      for (var y = 0; y < dstH; y++) {
+        for (var x = 0; x < dstW; x++) {
+          final p = resized.getPixel(x, y);
+          final lum = (0.299 * p.r + 0.587 * p.g + 0.114 * p.b).round();
+          out[y * dstW + x] = lum.clamp(0, 255);
+        }
+      }
+      return _LumaPlane(out, dstW, dstH);
+
+    case ImageBufferFormat.rgba8888:
+      if (width == null || height == null || width <= 0 || height <= 0) {
+        return null;
+      }
+      final stride = (rowStride == null || rowStride <= 0)
+          ? (width * 4)
+          : rowStride;
+      if (stride < width * 4 ||
+          bytes.length < (height - 1) * stride + width * 4) {
+        return null;
+      }
+      final scale = math.min(1.0, maxDim / math.max(width, height));
+      final dstW = math.max(1, (width * scale).round());
+      final dstH = math.max(1, (height * scale).round());
+      final out = Uint8List(dstW * dstH);
+      for (var y = 0; y < dstH; y++) {
+        final sy = (y * height) ~/ dstH;
+        final rowOffset = sy * stride;
+        for (var x = 0; x < dstW; x++) {
+          final sx = (x * width) ~/ dstW;
+          final idx = rowOffset + sx * 4;
+          final r = bytes[idx];
+          final g = bytes[idx + 1];
+          final b = bytes[idx + 2];
+          out[y * dstW + x] = (0.299 * r + 0.587 * g + 0.114 * b).round().clamp(
+            0,
+            255,
+          );
+        }
+      }
+      return _LumaPlane(out, dstW, dstH);
+
+    case ImageBufferFormat.lumaY8:
+      if (width == null || height == null || width <= 0 || height <= 0) {
+        return null;
+      }
+      final stride = (rowStride == null || rowStride <= 0) ? width : rowStride;
+      if (stride < width || bytes.length < (height - 1) * stride + width) {
+        return null;
+      }
+      final scale = math.min(1.0, maxDim / math.max(width, height));
+      final dstW = math.max(1, (width * scale).round());
+      final dstH = math.max(1, (height * scale).round());
+      final out = Uint8List(dstW * dstH);
+      for (var y = 0; y < dstH; y++) {
+        final sy = (y * height) ~/ dstH;
+        final rowOffset = sy * stride;
+        for (var x = 0; x < dstW; x++) {
+          final sx = (x * width) ~/ dstW;
+          out[y * dstW + x] = bytes[rowOffset + sx];
+        }
+      }
+      return _LumaPlane(out, dstW, dstH);
+  }
+}
+
+Uint8List _gaussianBlur5x5(Uint8List src, int w, int h) {
+  const kernel = [1, 4, 6, 4, 1];
+  final tmp = Uint8List(w * h);
+  final dst = Uint8List(w * h);
+
+  // Horizontal pass
+  for (var y = 0; y < h; y++) {
+    final row = y * w;
+    for (var x = 0; x < w; x++) {
+      var sum = 0;
+      for (var k = -2; k <= 2; k++) {
+        final sx = (x + k).clamp(0, w - 1);
+        sum += src[row + sx] * kernel[k + 2];
+      }
+      tmp[row + x] = sum >> 4;
+    }
+  }
+
+  // Vertical pass
+  for (var y = 0; y < h; y++) {
+    for (var x = 0; x < w; x++) {
+      var sum = 0;
+      for (var k = -2; k <= 2; k++) {
+        final sy = (y + k).clamp(0, h - 1);
+        sum += tmp[sy * w + x] * kernel[k + 2];
+      }
+      dst[y * w + x] = sum >> 4;
+    }
+  }
+  return dst;
+}
+
+Uint16List _sobelMagnitude(Uint8List src, int w, int h) {
+  final mag = Uint16List(w * h);
+  for (var y = 1; y < h - 1; y++) {
+    final r0 = (y - 1) * w;
+    final r1 = y * w;
+    final r2 = (y + 1) * w;
+    for (var x = 1; x < w - 1; x++) {
+      final p00 = src[r0 + x - 1];
+      final p01 = src[r0 + x];
+      final p02 = src[r0 + x + 1];
+      final p10 = src[r1 + x - 1];
+      final p12 = src[r1 + x + 1];
+      final p20 = src[r2 + x - 1];
+      final p21 = src[r2 + x];
+      final p22 = src[r2 + x + 1];
+
+      final gx = -p00 + p02 - 2 * p10 + 2 * p12 - p20 + p22;
+      final gy = -p00 - 2 * p01 - p02 + p20 + 2 * p21 + p22;
+      mag[r1 + x] = math.sqrt((gx * gx + gy * gy).toDouble()).round();
+    }
+  }
+  return mag;
+}
+
+Uint8List _thresholdEdges(Uint16List mag, int w, int h) {
+  final n = w * h;
+  var sum = 0.0;
+  var sumSq = 0.0;
+  var maxVal = 0;
+  for (var i = 0; i < n; i++) {
+    final v = mag[i];
+    sum += v;
+    sumSq += v * v;
+    if (v > maxVal) maxVal = v;
+  }
+  if (maxVal < 30) {
+    return Uint8List(n);
+  }
+  final mean = sum / n;
+  final variance = math.max(0.0, (sumSq / n) - mean * mean);
+  final std = math.sqrt(variance);
+  final globalThresh = math.max(36.0, mean + 1.15 * std);
+
+  // Also compute local 16x16 block mean via integral image for adaptive response.
+  final integral = Int64List((w + 1) * (h + 1));
+  for (var y = 0; y < h; y++) {
+    var rowSum = 0;
+    final srcRow = y * w;
+    final intRow = (y + 1) * (w + 1);
+    final prevIntRow = y * (w + 1);
+    for (var x = 0; x < w; x++) {
+      rowSum += mag[srcRow + x];
+      integral[intRow + x + 1] = integral[prevIntRow + x + 1] + rowSum;
+    }
+  }
+
+  final out = Uint8List(n);
+  const halfWin = 12;
+  for (var y = 1; y < h - 1; y++) {
+    final y0 = math.max(0, y - halfWin);
+    final y1 = math.min(h - 1, y + halfWin);
+    for (var x = 1; x < w - 1; x++) {
+      final x0 = math.max(0, x - halfWin);
+      final x1 = math.min(w - 1, x + halfWin);
+      final area = (x1 - x0 + 1) * (y1 - y0 + 1);
+      final blockSum =
+          integral[(y1 + 1) * (w + 1) + (x1 + 1)] -
+          integral[y0 * (w + 1) + (x1 + 1)] -
+          integral[(y1 + 1) * (w + 1) + x0] +
+          integral[y0 * (w + 1) + x0];
+      final localMean = blockSum / area;
+      final thresh = math.max(globalThresh * 0.75, localMean * 1.45);
+      if (mag[y * w + x] >= thresh) {
+        out[y * w + x] = 1;
+      }
+    }
+  }
+  return out;
+}
+
+Uint8List _dilate3x3(Uint8List src, int w, int h) {
+  final out = Uint8List(w * h);
+  for (var y = 1; y < h - 1; y++) {
+    final row = y * w;
+    for (var x = 1; x < w - 1; x++) {
+      if (src[row + x] != 0 ||
+          src[row - w + x - 1] != 0 ||
+          src[row - w + x] != 0 ||
+          src[row - w + x + 1] != 0 ||
+          src[row + x - 1] != 0 ||
+          src[row + x + 1] != 0 ||
+          src[row + w + x - 1] != 0 ||
+          src[row + w + x] != 0 ||
+          src[row + w + x + 1] != 0) {
+        out[row + x] = 1;
+      }
+    }
+  }
+  return out;
+}
+
+Uint8List _otsuForegroundMask(Uint8List luma, int w, int h) {
+  final hist = Int32List(256);
+  final n = w * h;
+  for (var i = 0; i < n; i++) {
+    hist[luma[i]]++;
+  }
+  var totalSum = 0.0;
+  for (var t = 0; t < 256; t++) {
+    totalSum += t * hist[t];
+  }
+  var sumB = 0.0;
+  var wB = 0;
+  var maxBetween = -1.0;
+  var bestT = 128;
+  for (var t = 0; t < 256; t++) {
+    wB += hist[t];
+    if (wB == 0) continue;
+    final wF = n - wB;
+    if (wF == 0) break;
+    sumB += t * hist[t];
+    final mB = sumB / wB;
+    final mF = (totalSum - sumB) / wF;
+    final between = wB * wF * (mB - mF) * (mB - mF);
+    if (between > maxBetween) {
+      maxBetween = between;
+      bestT = t;
+    }
+  }
+
+  // Ensure foreground contrast is meaningful.
+  final meanB = bestT > 0 ? bestT.toDouble() : 0.0;
+  if (maxBetween <= 0 || meanB < 20) {
+    return Uint8List(n);
+  }
+
+  final out = Uint8List(n);
+  for (var i = 0; i < n; i++) {
+    if (luma[i] >= bestT) {
+      out[i] = 1;
+    }
+  }
+  return out;
+}
+
+class _Pt {
+  const _Pt(this.x, this.y);
+  final double x;
+  final double y;
+}
+
+QuadPoints? _findBestQuadFromMask(Uint8List mask, int w, int h) {
+  final n = w * h;
+  final visited = Uint8List(n);
+  final queue = Int32List(n);
+  final components = <List<_Pt>>[];
+
+  for (var i = 0; i < n; i++) {
+    if (mask[i] == 0 || visited[i] != 0) continue;
+
+    var head = 0;
+    var tail = 0;
+    queue[tail++] = i;
+    visited[i] = 1;
+
+    var minX = w;
+    var maxX = 0;
+    var minY = h;
+    var maxY = 0;
+    final boundary = <_Pt>[];
+
+    while (head < tail) {
+      final idx = queue[head++];
+      final x = idx % w;
+      final y = idx ~/ w;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+
+      var isBoundary = x == 0 || y == 0 || x == w - 1 || y == h - 1;
+      for (var dy = -1; dy <= 1; dy++) {
+        final ny = y + dy;
+        if (ny < 0 || ny >= h) continue;
+        for (var dx = -1; dx <= 1; dx++) {
+          if (dx == 0 && dy == 0) continue;
+          final nx = x + dx;
+          if (nx < 0 || nx >= w) continue;
+          final nIdx = ny * w + nx;
+          if (mask[nIdx] == 0) {
+            isBoundary = true;
+          } else if (visited[nIdx] == 0) {
+            visited[nIdx] = 1;
+            queue[tail++] = nIdx;
+          }
+        }
+      }
+      if (isBoundary) {
+        boundary.add(_Pt(x.toDouble(), y.toDouble()));
+      }
+    }
+
+    final bboxAreaRatio = ((maxX - minX + 1) * (maxY - minY + 1)) / n;
+    if (bboxAreaRatio >= _minQuadAreaRatio && boundary.length >= 16) {
+      components.add(boundary);
+    }
+  }
+
+  if (components.isEmpty) return null;
+
+  // Sort candidate components descending by bounding-hull size proxy.
+  components.sort((a, b) => b.length.compareTo(a.length));
+
+  QuadPoints? bestQuad;
+  var bestScore = -1.0;
+
+  final limit = math.min(5, components.length);
+  for (var c = 0; c < limit; c++) {
+    final hull = _convexHull(components[c]);
+    if (hull.length < 4) continue;
+
+    final quad = _fitFourVertexQuad(hull);
+    if (quad == null) continue;
+
+    // Normalize to [0, 1]^2
+    final normPts = quad
+        .map(
+          (p) => _Pt(
+            (p.x / (w - 1)).clamp(0.0, 1.0),
+            (p.y / (h - 1)).clamp(0.0, 1.0),
+          ),
+        )
+        .toList(growable: false);
+
+    final ordered = _orderQuadCorners(normPts);
+    if (ordered == null) continue;
+
+    final area = _polygonArea(ordered);
+    if (area < _minQuadAreaRatio || area > 0.995) continue;
+
+    if (!_hasValidInteriorAngles(ordered)) continue;
+
+    // Prefer largest valid quadrilateral area.
+    if (area > bestScore) {
+      bestScore = area;
+      bestQuad = QuadPoints(
+        topLeft: NormPoint(ordered[0].x, ordered[0].y),
+        topRight: NormPoint(ordered[1].x, ordered[1].y),
+        bottomRight: NormPoint(ordered[2].x, ordered[2].y),
+        bottomLeft: NormPoint(ordered[3].x, ordered[3].y),
+      );
+    }
+  }
+
+  return bestQuad;
+}
+
+List<_Pt> _convexHull(List<_Pt> pts) {
+  if (pts.length <= 3) return List<_Pt>.from(pts);
+  final sorted = List<_Pt>.from(pts)
+    ..sort((a, b) {
+      final cmpX = a.x.compareTo(b.x);
+      return cmpX != 0 ? cmpX : a.y.compareTo(b.y);
+    });
+
+  double cross(_Pt o, _Pt a, _Pt b) =>
+      (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+
+  final lower = <_Pt>[];
+  for (final p in sorted) {
+    while (lower.length >= 2 &&
+        cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) {
+      lower.removeLast();
+    }
+    lower.add(p);
+  }
+
+  final upper = <_Pt>[];
+  for (var i = sorted.length - 1; i >= 0; i--) {
+    final p = sorted[i];
+    while (upper.length >= 2 &&
+        cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) {
+      upper.removeLast();
+    }
+    upper.add(p);
+  }
+
+  lower.removeLast();
+  upper.removeLast();
+  return [...lower, ...upper];
+}
+
+double _hypot(double dx, double dy) => math.sqrt(dx * dx + dy * dy);
+
+List<_Pt>? _fitFourVertexQuad(List<_Pt> hull) {
+  if (hull.length < 4) return null;
+  if (hull.length == 4) return hull;
+
+  // Perimeter for scale-invariant Douglas-Peucker epsilon.
+  var perim = 0.0;
+  for (var i = 0; i < hull.length; i++) {
+    final a = hull[i];
+    final b = hull[(i + 1) % hull.length];
+    perim += _hypot(b.x - a.x, b.y - a.y);
+  }
+
+  // Try increasing Douglas-Peucker epsilon to simplify near-collinear hull edges.
+  var simplified = List<_Pt>.from(hull);
+  for (var step = 1; step <= 12; step++) {
+    final eps = perim * (0.005 * step);
+    final candidate = _douglasPeuckerClosed(hull, eps);
+    if (candidate.length == 4) {
+      return candidate;
+    }
+    if (candidate.length > 4) {
+      simplified = candidate;
+    } else {
+      break;
+    }
+  }
+
+  // Reduce remaining vertices to 4 via minimum triangle-area loss (Visvalingam-Whyatt).
+  final pts = List<_Pt>.from(simplified);
+  while (pts.length > 4) {
+    var minArea = double.infinity;
+    var minIdx = 0;
+    final len = pts.length;
+    for (var i = 0; i < len; i++) {
+      final prev = pts[(i - 1 + len) % len];
+      final curr = pts[i];
+      final next = pts[(i + 1) % len];
+      final triArea =
+          ((curr.x - prev.x) * (next.y - prev.y) -
+                  (curr.y - prev.y) * (next.x - prev.x))
+              .abs();
+      if (triArea < minArea) {
+        minArea = triArea;
+        minIdx = i;
+      }
+    }
+    pts.removeAt(minIdx);
+  }
+  return pts.length == 4 ? pts : null;
+}
+
+List<_Pt> _douglasPeuckerClosed(List<_Pt> ring, double epsilon) {
+  if (ring.length <= 4) return ring;
+
+  // Split closed convex hull at the two farthest vertices.
+  var idxA = 0;
+  var idxB = ring.length ~/ 2;
+  var maxDistSq = -1.0;
+  for (var i = 0; i < ring.length; i++) {
+    for (var j = i + 1; j < ring.length; j++) {
+      final dx = ring[j].x - ring[i].x;
+      final dy = ring[j].y - ring[i].y;
+      final d2 = dx * dx + dy * dy;
+      if (d2 > maxDistSq) {
+        maxDistSq = d2;
+        idxA = i;
+        idxB = j;
+      }
+    }
+  }
+
+  final chain1 = <_Pt>[];
+  for (var i = idxA; i != idxB; i = (i + 1) % ring.length) {
+    chain1.add(ring[i]);
+  }
+  chain1.add(ring[idxB]);
+
+  final chain2 = <_Pt>[];
+  for (var i = idxB; i != idxA; i = (i + 1) % ring.length) {
+    chain2.add(ring[i]);
+  }
+  chain2.add(ring[idxA]);
+
+  final simp1 = _douglasPeuckerOpen(chain1, epsilon);
+  final simp2 = _douglasPeuckerOpen(chain2, epsilon);
+
+  return [
+    ...simp1.sublist(0, simp1.length - 1),
+    ...simp2.sublist(0, simp2.length - 1),
+  ];
+}
+
+List<_Pt> _douglasPeuckerOpen(List<_Pt> pts, double epsilon) {
+  if (pts.length <= 2) return pts;
+  var maxDist = 0.0;
+  var index = 0;
+  final start = pts.first;
+  final end = pts.last;
+  final dx = end.x - start.x;
+  final dy = end.y - start.y;
+  final len = _hypot(dx, dy);
+
+  for (var i = 1; i < pts.length - 1; i++) {
+    final p = pts[i];
+    final d = len < 1e-6
+        ? _hypot(p.x - start.x, p.y - start.y)
+        : ((dy * p.x - dx * p.y + end.x * start.y - end.y * start.x).abs() /
+              len);
+    if (d > maxDist) {
+      maxDist = d;
+      index = i;
+    }
+  }
+
+  if (maxDist > epsilon) {
+    final left = _douglasPeuckerOpen(pts.sublist(0, index + 1), epsilon);
+    final right = _douglasPeuckerOpen(pts.sublist(index), epsilon);
+    return [...left.sublist(0, left.length - 1), ...right];
+  }
+  return [start, end];
+}
+
+List<_Pt>? _orderQuadCorners(List<_Pt> pts) {
+  if (pts.length != 4) return null;
+
+  // Compute centroid and sort counter-clockwise in screen coords (y-down -> clockwise).
+  var cx = 0.0;
+  var cy = 0.0;
+  for (final p in pts) {
+    cx += p.x;
+    cy += p.y;
+  }
+  cx /= 4.0;
+  cy /= 4.0;
+
+  final sorted = List<_Pt>.from(pts)
+    ..sort((a, b) {
+      final angA = math.atan2(a.y - cy, a.x - cx);
+      final angB = math.atan2(b.y - cy, b.x - cx);
+      return angA.compareTo(angB);
+    });
+
+  // Rotate list so index 0 is top-left (smallest x + y).
+  var tlIdx = 0;
+  var minSum = double.infinity;
+  for (var i = 0; i < 4; i++) {
+    final s = sorted[i].x + sorted[i].y;
+    if (s < minSum) {
+      minSum = s;
+      tlIdx = i;
+    }
+  }
+  final ordered = List<_Pt>.generate(4, (i) => sorted[(tlIdx + i) % 4]);
+
+  // Verify clockwise winding in image coordinates (positive shoelace area).
+  var signedArea = 0.0;
+  for (var i = 0; i < 4; i++) {
+    final a = ordered[i];
+    final b = ordered[(i + 1) % 4];
+    signedArea += a.x * b.y - b.x * a.y;
+  }
+  if (signedArea <= 0) {
+    return [ordered[0], ordered[3], ordered[2], ordered[1]];
+  }
+  return ordered;
+}
+
+double _polygonArea(List<_Pt> pts) {
+  var area = 0.0;
+  for (var i = 0; i < pts.length; i++) {
+    final a = pts[i];
+    final b = pts[(i + 1) % pts.length];
+    area += a.x * b.y - b.x * a.y;
+  }
+  return area.abs() * 0.5;
+}
+
+bool _hasValidInteriorAngles(List<_Pt> pts) {
+  for (var i = 0; i < 4; i++) {
+    final prev = pts[(i - 1 + 4) % 4];
+    final curr = pts[i];
+    final next = pts[(i + 1) % 4];
+    final v1x = prev.x - curr.x;
+    final v1y = prev.y - curr.y;
+    final v2x = next.x - curr.x;
+    final v2y = next.y - curr.y;
+    final len1 = _hypot(v1x, v1y);
+    final len2 = _hypot(v2x, v2y);
+    if (len1 < 1e-4 || len2 < 1e-4) return false;
+    final cosTheta = ((v1x * v2x + v1y * v2y) / (len1 * len2)).clamp(-1.0, 1.0);
+    final angleDeg = math.acos(cosTheta) * 180.0 / math.pi;
+    if (angleDeg < _minAngleDeg || angleDeg > _maxAngleDeg) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// ============================================================================
+// Page Enhancement Pipeline (Isolate Worker)
+// ============================================================================
+
+ProcessedImageResult _processPageSync(ProcessPageRequest request) {
+  final sourceFile = File(request.sourcePath);
+  if (!sourceFile.existsSync()) {
+    throw FileSystemException('Source image not found', request.sourcePath);
+  }
+  final sourceBytes = sourceFile.readAsBytesSync();
+  final decoded = img.decodeImage(sourceBytes);
+  if (decoded == null) {
+    throw const FormatException('Failed to decode source image');
+  }
+
+  // 1. Normalize EXIF orientation & apply quarter-turn rotation.
+  var current = img.bakeOrientation(decoded);
+  if (current.numChannels != 3) {
+    current = current.convert(numChannels: 3);
+  }
+  final quarterTurns = request.params.rotationQuarterTurns % 4;
+  if (quarterTurns != 0) {
+    current = img.copyRotate(current, angle: quarterTurns * 90);
+  }
+
+  // 2. Perspective homography warp if cropQuad != fullFrame.
+  final quad = request.params.cropQuad;
+  if (!quad.isFullFrame) {
+    current = _warpPerspective(current, quad);
+  }
+
+  // 3. Auto-deskew + fine skew rotation.
+  var skewDegrees = request.params.fineSkewDegrees;
+  if (request.params.autoDeskew) {
+    skewDegrees -= _estimateSkewDegrees(current);
+  }
+  if (skewDegrees.abs() >= 0.25) {
+    current = _rotateWithEdgeSafeWhiteFill(current, skewDegrees);
+  }
+
+  // 4. Shadow removal via morphological closing illumination normalization.
+  if (request.params.shadowRemoval &&
+      request.params.filter != FilterPreset.original) {
+    current = _removeShadows(current);
+  }
+
+  // 5. Filter preset.
+  current = _applyFilterPreset(current, request.params.filter);
+
+  // 6. Brightness (-1..+1) & Contrast (0.5..2.0).
+  if (request.params.brightness.abs() > 1e-4 ||
+      (request.params.contrast - 1.0).abs() > 1e-4) {
+    _applyBrightnessContrastInPlace(
+      current,
+      brightness: request.params.brightness,
+      contrast: request.params.contrast,
+    );
+  }
+
+  // 7. Quality downscale & atomic JPEG + thumbnail write.
+  if (request.maxOutputDim > 0) {
+    final maxSide = math.max(current.width, current.height);
+    if (maxSide > request.maxOutputDim) {
+      final scale = request.maxOutputDim / maxSide;
+      final newW = math.max(1, (current.width * scale).round());
+      final newH = math.max(1, (current.height * scale).round());
+      current = img.copyResize(
+        current,
+        width: newW,
+        height: newH,
+        interpolation: img.Interpolation.linear,
+      );
+    }
+  }
+
+  final jpegQuality = request.jpegQuality.clamp(10, 100);
+  final outBytes = Uint8List.fromList(
+    img.encodeJpg(current, quality: jpegQuality),
+  );
+  _writeFileAtomicSync(request.outputPath, outBytes);
+
+  final thumbW = math.min(300, current.width);
+  final thumbImg = current.width <= 300
+      ? current
+      : img.copyResize(
+          current,
+          width: thumbW,
+          interpolation: img.Interpolation.linear,
+        );
+  final thumbBytes = Uint8List.fromList(img.encodeJpg(thumbImg, quality: 80));
+  _writeFileAtomicSync(request.thumbPath, thumbBytes);
+
+  return ProcessedImageResult(
+    width: current.width,
+    height: current.height,
+    byteSize: outBytes.length,
+  );
+}
+
+int _tmpFileCounter = 0;
+
+void _writeFileAtomicSync(String path, Uint8List bytes) {
+  final target = File(path);
+  target.parent.createSync(recursive: true);
+  final seq = _tmpFileCounter++;
+  final tmp = File(
+    '${target.path}.tmp.${pid}_${DateTime.now().microsecondsSinceEpoch}_$seq',
+  );
+  tmp.writeAsBytesSync(bytes, flush: true);
+  try {
+    const maxAttempts = 8;
+    for (var attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        if (target.existsSync()) {
+          target.deleteSync();
+        }
+        tmp.renameSync(target.path);
+        return;
+      } on FileSystemException catch (e) {
+        final code = e.osError?.errorCode;
+        final isSharingOrAccess = code == 5 || code == 32;
+        if (!isSharingOrAccess || attempt == maxAttempts) {
+          rethrow;
+        }
+        sleep(Duration(milliseconds: 5 * attempt));
+      }
+    }
+  } catch (_) {
+    if (tmp.existsSync()) {
+      try {
+        tmp.deleteSync();
+      } catch (_) {}
+    }
+    rethrow;
+  }
+}
+
+img.Image _warpPerspective(img.Image src, QuadPoints quad) {
+  final sw = (src.width - 1).toDouble();
+  final sh = (src.height - 1).toDouble();
+
+  final tl = _Pt(
+    quad.topLeft.x.clamp(0.0, 1.0) * sw,
+    quad.topLeft.y.clamp(0.0, 1.0) * sh,
+  );
+  final tr = _Pt(
+    quad.topRight.x.clamp(0.0, 1.0) * sw,
+    quad.topRight.y.clamp(0.0, 1.0) * sh,
+  );
+  final br = _Pt(
+    quad.bottomRight.x.clamp(0.0, 1.0) * sw,
+    quad.bottomRight.y.clamp(0.0, 1.0) * sh,
+  );
+  final bl = _Pt(
+    quad.bottomLeft.x.clamp(0.0, 1.0) * sw,
+    quad.bottomLeft.y.clamp(0.0, 1.0) * sh,
+  );
+
+  final topW = _hypot(tr.x - tl.x, tr.y - tl.y);
+  final bottomW = _hypot(br.x - bl.x, br.y - bl.y);
+  final leftH = _hypot(bl.x - tl.x, bl.y - tl.y);
+  final rightH = _hypot(br.x - tr.x, br.y - tr.y);
+
+  final dstW = math.max(16, ((topW + bottomW) * 0.5).round());
+  final dstH = math.max(16, ((leftH + rightH) * 0.5).round());
+
+  // Solve 8-DOF homography mapping destination rect -> source quad.
+  final dstPts = [
+    const _Pt(0, 0),
+    _Pt((dstW - 1).toDouble(), 0),
+    _Pt((dstW - 1).toDouble(), (dstH - 1).toDouble()),
+    _Pt(0, (dstH - 1).toDouble()),
+  ];
+  final srcPts = [tl, tr, br, bl];
+  final hMat = _solveHomographyMatrix(dstPts, srcPts);
+  final m = hMat.storage; // Column-major 3x3: m[col * 3 + row]
+
+  final dst = img.Image(width: dstW, height: dstH, numChannels: 3);
+  final srcMaxX = src.width - 1;
+  final srcMaxY = src.height - 1;
+
+  for (var y = 0; y < dstH; y++) {
+    final yd = y.toDouble();
+    for (var x = 0; x < dstW; x++) {
+      final xd = x.toDouble();
+      final wDenom = m[2] * xd + m[5] * yd + m[8];
+      if (wDenom.abs() < 1e-9) continue;
+      final sx = (m[0] * xd + m[3] * yd + m[6]) / wDenom;
+      final sy = (m[1] * xd + m[4] * yd + m[7]) / wDenom;
+
+      final x0 = sx.floor().clamp(0, srcMaxX);
+      final y0 = sy.floor().clamp(0, srcMaxY);
+      final x1 = math.min(x0 + 1, srcMaxX);
+      final y1 = math.min(y0 + 1, srcMaxY);
+      final fx = (sx - x0).clamp(0.0, 1.0);
+      final fy = (sy - y0).clamp(0.0, 1.0);
+
+      final p00 = src.getPixel(x0, y0);
+      final p10 = src.getPixel(x1, y0);
+      final p01 = src.getPixel(x0, y1);
+      final p11 = src.getPixel(x1, y1);
+
+      final r = _bilerp(p00.r, p10.r, p01.r, p11.r, fx, fy);
+      final g = _bilerp(p00.g, p10.g, p01.g, p11.g, fx, fy);
+      final b = _bilerp(p00.b, p10.b, p01.b, p11.b, fx, fy);
+      dst.setPixelRgb(x, y, r, g, b);
+    }
+  }
+
+  return dst;
+}
+
+int _bilerp(num c00, num c10, num c01, num c11, double fx, double fy) {
+  final top = c00 + (c10 - c00) * fx;
+  final bottom = c01 + (c11 - c01) * fx;
+  return (top + (bottom - top) * fy).round().clamp(0, 255);
+}
+
+Matrix3 _solveHomographyMatrix(List<_Pt> fromPts, List<_Pt> toPts) {
+  final a = List.generate(8, (_) => List<double>.filled(9, 0.0));
+
+  for (var i = 0; i < 4; i++) {
+    final u = fromPts[i].x;
+    final v = fromPts[i].y;
+    final x = toPts[i].x;
+    final y = toPts[i].y;
+
+    final r1 = a[2 * i];
+    r1[0] = u;
+    r1[1] = v;
+    r1[2] = 1.0;
+    r1[6] = -u * x;
+    r1[7] = -v * x;
+    r1[8] = x;
+
+    final r2 = a[2 * i + 1];
+    r2[3] = u;
+    r2[4] = v;
+    r2[5] = 1.0;
+    r2[6] = -u * y;
+    r2[7] = -v * y;
+    r2[8] = y;
+  }
+
+  // Gaussian elimination with partial pivoting.
+  for (var col = 0; col < 8; col++) {
+    var pivotRow = col;
+    var maxAbs = a[col][col].abs();
+    for (var row = col + 1; row < 8; row++) {
+      final val = a[row][col].abs();
+      if (val > maxAbs) {
+        maxAbs = val;
+        pivotRow = row;
+      }
+    }
+    if (pivotRow != col) {
+      final tmp = a[col];
+      a[col] = a[pivotRow];
+      a[pivotRow] = tmp;
+    }
+    final pivot = a[col][col];
+    if (pivot.abs() < 1e-12) continue;
+    for (var j = col; j <= 8; j++) {
+      a[col][j] /= pivot;
+    }
+    for (var row = 0; row < 8; row++) {
+      if (row == col) continue;
+      final factor = a[row][col];
+      if (factor.abs() < 1e-12) continue;
+      for (var j = col; j <= 8; j++) {
+        a[row][j] -= factor * a[col][j];
+      }
+    }
+  }
+
+  return Matrix3(
+    a[0][8],
+    a[3][8],
+    a[6][8], // column 0
+    a[1][8],
+    a[4][8],
+    a[7][8], // column 1
+    a[2][8],
+    a[5][8],
+    1.0, // column 2
+  );
+}
+
+double _estimateSkewDegrees(img.Image src) {
+  const probeMax = 240;
+  final scale = math.min(1.0, probeMax / math.max(src.width, src.height));
+  final w = math.max(16, (src.width * scale).round());
+  final h = math.max(16, (src.height * scale).round());
+  final small = (w == src.width && h == src.height)
+      ? src
+      : img.copyResize(src, width: w, height: h);
+
+  // Extract inverted luminance (dark ink -> high value).
+  final ink = Float32List(w * h);
+  var sum = 0.0;
+  for (var y = 0; y < h; y++) {
+    for (var x = 0; x < w; x++) {
+      final p = small.getPixel(x, y);
+      final lum = 0.299 * p.r + 0.587 * p.g + 0.114 * p.b;
+      final v = (255.0 - lum).clamp(0.0, 255.0);
+      ink[y * w + x] = v;
+      sum += v;
+    }
+  }
+  final meanInk = sum / (w * h);
+  // Zero-out paper background below threshold so only text/lines contribute.
+  var activePixels = 0;
+  for (var i = 0; i < ink.length; i++) {
+    final v = ink[i] - (meanInk + 18.0);
+    if (v > 0) {
+      ink[i] = v;
+      activePixels++;
+    } else {
+      ink[i] = 0.0;
+    }
+  }
+  if (activePixels < 20) return 0.0;
+
+  double scoreForAngle(double deg) {
+    final rad = deg * math.pi / 180.0;
+    final ca = math.cos(rad);
+    final sa = math.sin(rad);
+    final cx = w * 0.5;
+    final cy = h * 0.5;
+    final rowSums = Float64List(h);
+    for (var y = 0; y < h; y++) {
+      final dy = y - cy;
+      for (var x = 0; x < w; x++) {
+        final v = ink[y * w + x];
+        if (v <= 0) continue;
+        final ny = (-(x - cx) * sa + dy * ca + cy).round();
+        if (ny >= 0 && ny < h) {
+          rowSums[ny] += v;
+        }
+      }
+    }
+    var mean = 0.0;
+    for (var r = 0; r < h; r++) {
+      mean += rowSums[r];
+    }
+    mean /= h;
+    var variance = 0.0;
+    for (var r = 0; r < h; r++) {
+      final d = rowSums[r] - mean;
+      variance += d * d;
+    }
+    return variance / h;
+  }
+
+  final zeroScore = scoreForAngle(0.0);
+  var bestAngle = 0.0;
+  var bestScore = zeroScore;
+
+  // Coarse search [-10, +10] at 0.5 deg step.
+  for (var deg = -10.0; deg <= 10.0; deg += 0.5) {
+    final s = scoreForAngle(deg);
+    if (s > bestScore) {
+      bestScore = s;
+      bestAngle = deg;
+    }
+  }
+
+  // Fine search around bestAngle at 0.2 deg step.
+  final center = bestAngle;
+  for (var deg = center - 0.6; deg <= center + 0.6; deg += 0.2) {
+    final clamped = deg.clamp(-10.0, 10.0);
+    final s = scoreForAngle(clamped);
+    if (s > bestScore) {
+      bestScore = s;
+      bestAngle = clamped;
+    }
+  }
+
+  // Require clear improvement over 0° to avoid spurious micro-rotation.
+  if (bestScore <= zeroScore * 1.03) return 0.0;
+  return bestAngle;
+}
+
+img.Image _rotateWithEdgeSafeWhiteFill(img.Image src, double angleDegrees) {
+  final w = src.width;
+  final h = src.height;
+  final rad = angleDegrees * math.pi / 180.0;
+  final ca = math.cos(rad);
+  final sa = math.sin(rad);
+  final cx = (w - 1) * 0.5;
+  final cy = (h - 1) * 0.5;
+
+  final dst = img.Image(width: w, height: h, numChannels: 3);
+  final maxX = w - 1;
+  final maxY = h - 1;
+
+  for (var y = 0; y < h; y++) {
+    final dy = y - cy;
+    for (var x = 0; x < w; x++) {
+      final dx = x - cx;
+      final sx = cx + dx * ca + dy * sa;
+      final sy = cy - dx * sa + dy * ca;
+      if (sx < 0 || sx > maxX || sy < 0 || sy > maxY) {
+        dst.setPixelRgb(x, y, 255, 255, 255);
+        continue;
+      }
+      final x0 = sx.floor().clamp(0, maxX);
+      final y0 = sy.floor().clamp(0, maxY);
+      final x1 = math.min(x0 + 1, maxX);
+      final y1 = math.min(y0 + 1, maxY);
+      final fx = sx - x0;
+      final fy = sy - y0;
+
+      final p00 = src.getPixel(x0, y0);
+      final p10 = src.getPixel(x1, y0);
+      final p01 = src.getPixel(x0, y1);
+      final p11 = src.getPixel(x1, y1);
+
+      dst.setPixelRgb(
+        x,
+        y,
+        _bilerp(p00.r, p10.r, p01.r, p11.r, fx, fy),
+        _bilerp(p00.g, p10.g, p01.g, p11.g, fx, fy),
+        _bilerp(p00.b, p10.b, p01.b, p11.b, fx, fy),
+      );
+    }
+  }
+  return dst;
+}
+
+img.Image _removeShadows(img.Image src) {
+  final w = src.width;
+  final h = src.height;
+
+  // Estimate smooth background illumination on a downscaled copy via
+  // morphological closing (dilate -> erode) + box blur so ink is suppressed.
+  const mapMaxDim = 180;
+  final scale = math.min(1.0, mapMaxDim / math.max(w, h));
+  final mw = math.max(8, (w * scale).round());
+  final mh = math.max(8, (h * scale).round());
+  final small = (mw == w && mh == h)
+      ? src.clone()
+      : img.copyResize(src, width: mw, height: mh);
+
+  final lum = Uint8List(mw * mh);
+  for (var y = 0; y < mh; y++) {
+    for (var x = 0; x < mw; x++) {
+      final p = small.getPixel(x, y);
+      lum[y * mw + x] = (0.299 * p.r + 0.587 * p.g + 0.114 * p.b).round().clamp(
+        1,
+        255,
+      );
+    }
+  }
+
+  final radius = math.max(3, math.min(mw, mh) ~/ 18);
+  final dilated = _morphMax(lum, mw, mh, radius);
+  final closed = _morphMin(dilated, mw, mh, math.max(2, radius ~/ 2));
+  final smoothIllum = _boxBlur(closed, mw, mh, math.max(2, radius ~/ 2));
+
+  final out = img.Image(width: w, height: h, numChannels: 3);
+  for (var y = 0; y < h; y++) {
+    final fy = (y * (mh - 1)) / math.max(1, h - 1);
+    final y0 = fy.floor().clamp(0, mh - 1);
+    final y1 = math.min(y0 + 1, mh - 1);
+    final ty = fy - y0;
+    for (var x = 0; x < w; x++) {
+      final fx = (x * (mw - 1)) / math.max(1, w - 1);
+      final x0 = fx.floor().clamp(0, mw - 1);
+      final x1 = math.min(x0 + 1, mw - 1);
+      final tx = fx - x0;
+
+      final l00 = smoothIllum[y0 * mw + x0];
+      final l10 = smoothIllum[y0 * mw + x1];
+      final l01 = smoothIllum[y1 * mw + x0];
+      final l11 = smoothIllum[y1 * mw + x1];
+      final top = l00 + (l10 - l00) * tx;
+      final bottom = l01 + (l11 - l01) * tx;
+      final localIllum = math.max(8.0, top + (bottom - top) * ty);
+
+      final p = src.getPixel(x, y);
+      final gain = 245.0 / localIllum;
+      final r = (p.r * gain).round().clamp(0, 255);
+      final g = (p.g * gain).round().clamp(0, 255);
+      final b = (p.b * gain).round().clamp(0, 255);
+      out.setPixelRgb(x, y, r, g, b);
+    }
+  }
+  return out;
+}
+
+Uint8List _morphMax(Uint8List src, int w, int h, int radius) {
+  final tmp = Uint8List(w * h);
+  final dst = Uint8List(w * h);
+  for (var y = 0; y < h; y++) {
+    final row = y * w;
+    for (var x = 0; x < w; x++) {
+      var m = 0;
+      final xStart = math.max(0, x - radius);
+      final xEnd = math.min(w - 1, x + radius);
+      for (var xx = xStart; xx <= xEnd; xx++) {
+        final v = src[row + xx];
+        if (v > m) m = v;
+      }
+      tmp[row + x] = m;
+    }
+  }
+  for (var y = 0; y < h; y++) {
+    final yStart = math.max(0, y - radius);
+    final yEnd = math.min(h - 1, y + radius);
+    for (var x = 0; x < w; x++) {
+      var m = 0;
+      for (var yy = yStart; yy <= yEnd; yy++) {
+        final v = tmp[yy * w + x];
+        if (v > m) m = v;
+      }
+      dst[y * w + x] = m;
+    }
+  }
+  return dst;
+}
+
+Uint8List _morphMin(Uint8List src, int w, int h, int radius) {
+  final tmp = Uint8List(w * h);
+  final dst = Uint8List(w * h);
+  for (var y = 0; y < h; y++) {
+    final row = y * w;
+    for (var x = 0; x < w; x++) {
+      var m = 255;
+      final xStart = math.max(0, x - radius);
+      final xEnd = math.min(w - 1, x + radius);
+      for (var xx = xStart; xx <= xEnd; xx++) {
+        final v = src[row + xx];
+        if (v < m) m = v;
+      }
+      tmp[row + x] = m;
+    }
+  }
+  for (var y = 0; y < h; y++) {
+    final yStart = math.max(0, y - radius);
+    final yEnd = math.min(h - 1, y + radius);
+    for (var x = 0; x < w; x++) {
+      var m = 255;
+      for (var yy = yStart; yy <= yEnd; yy++) {
+        final v = tmp[yy * w + x];
+        if (v < m) m = v;
+      }
+      dst[y * w + x] = m;
+    }
+  }
+  return dst;
+}
+
+Uint8List _boxBlur(Uint8List src, int w, int h, int radius) {
+  final tmp = Uint8List(w * h);
+  final dst = Uint8List(w * h);
+  for (var y = 0; y < h; y++) {
+    final row = y * w;
+    for (var x = 0; x < w; x++) {
+      var sum = 0;
+      var count = 0;
+      final xStart = math.max(0, x - radius);
+      final xEnd = math.min(w - 1, x + radius);
+      for (var xx = xStart; xx <= xEnd; xx++) {
+        sum += src[row + xx];
+        count++;
+      }
+      tmp[row + x] = sum ~/ count;
+    }
+  }
+  for (var y = 0; y < h; y++) {
+    final yStart = math.max(0, y - radius);
+    final yEnd = math.min(h - 1, y + radius);
+    for (var x = 0; x < w; x++) {
+      var sum = 0;
+      var count = 0;
+      for (var yy = yStart; yy <= yEnd; yy++) {
+        sum += tmp[yy * w + x];
+        count++;
+      }
+      dst[y * w + x] = sum ~/ count;
+    }
+  }
+  return dst;
+}
+
+img.Image _applyFilterPreset(img.Image src, FilterPreset filter) {
+  switch (filter) {
+    case FilterPreset.original:
+      return src;
+    case FilterPreset.grayscale:
+      return _applyGrayscale(src);
+    case FilterPreset.color:
+      return _applyColorDocument(src);
+    case FilterPreset.magic:
+      return _applyMagicDocument(src);
+    case FilterPreset.bw:
+      return _applySauvolaBw(src);
+  }
+}
+
+img.Image _applyGrayscale(img.Image src) {
+  final out = img.Image(width: src.width, height: src.height, numChannels: 3);
+  for (var y = 0; y < src.height; y++) {
+    for (var x = 0; x < src.width; x++) {
+      final p = src.getPixel(x, y);
+      final lum = (0.299 * p.r + 0.587 * p.g + 0.114 * p.b).round().clamp(
+        0,
+        255,
+      );
+      out.setPixelRgb(x, y, lum, lum, lum);
+    }
+  }
+  return out;
+}
+
+img.Image _applyColorDocument(img.Image src) {
+  final w = src.width;
+  final h = src.height;
+  final histR = Int32List(256);
+  final histG = Int32List(256);
+  final histB = Int32List(256);
+  for (var y = 0; y < h; y++) {
+    for (var x = 0; x < w; x++) {
+      final p = src.getPixel(x, y);
+      histR[p.r.toInt().clamp(0, 255)]++;
+      histG[p.g.toInt().clamp(0, 255)]++;
+      histB[p.b.toInt().clamp(0, 255)]++;
+    }
+  }
+
+  final total = w * h;
+  int percentile(Int32List hist, double q) {
+    final target = (total * q).round();
+    var acc = 0;
+    for (var i = 0; i < 256; i++) {
+      acc += hist[i];
+      if (acc >= target) return i;
+    }
+    return 255;
+  }
+
+  (int lo, int hi) safeBounds(Int32List hist) {
+    final p2 = percentile(hist, 0.02);
+    final p98 = percentile(hist, 0.98);
+    // Avoid mapping solid white or sparse bright pages to black.
+    if (p98 - p2 < 16 || p2 >= 180) {
+      return (0, math.max(128, p98));
+    }
+    return (p2, p98);
+  }
+
+  final (rLo, rHi) = safeBounds(histR);
+  final (gLo, gHi) = safeBounds(histG);
+  final (bLo, bHi) = safeBounds(histB);
+
+  final out = img.Image(width: w, height: h, numChannels: 3);
+  const satBoost = 1.20;
+  const sCurveGain = 1.18;
+
+  for (var y = 0; y < h; y++) {
+    for (var x = 0; x < w; x++) {
+      final p = src.getPixel(x, y);
+      var rn = ((p.r - rLo) / (rHi - rLo)).clamp(0.0, 1.0);
+      var gn = ((p.g - gLo) / (gHi - gLo)).clamp(0.0, 1.0);
+      var bn = ((p.b - bLo) / (bHi - bLo)).clamp(0.0, 1.0);
+
+      // Mild S-curve contrast around midpoint 0.5
+      rn = _sCurve(rn, sCurveGain);
+      gn = _sCurve(gn, sCurveGain);
+      bn = _sCurve(bn, sCurveGain);
+
+      // Saturation boost around luminance
+      final lum = 0.299 * rn + 0.587 * gn + 0.114 * bn;
+      rn = (lum + (rn - lum) * satBoost).clamp(0.0, 1.0);
+      gn = (lum + (gn - lum) * satBoost).clamp(0.0, 1.0);
+      bn = (lum + (bn - lum) * satBoost).clamp(0.0, 1.0);
+
+      out.setPixelRgb(
+        x,
+        y,
+        (rn * 255).round(),
+        (gn * 255).round(),
+        (bn * 255).round(),
+      );
+    }
+  }
+  return out;
+}
+
+double _sCurve(double x, double gain) {
+  final shifted = (x - 0.5) * gain * 4.0;
+  final sig = 1.0 / (1.0 + math.exp(-shifted));
+  final minSig = 1.0 / (1.0 + math.exp(0.5 * gain * 4.0));
+  final maxSig = 1.0 - minSig;
+  return ((sig - minSig) / (maxSig - minSig)).clamp(0.0, 1.0);
+}
+
+img.Image _applyMagicDocument(img.Image src) {
+  final w = src.width;
+  final h = src.height;
+  final histL = Int32List(256);
+  for (var y = 0; y < h; y++) {
+    for (var x = 0; x < w; x++) {
+      final p = src.getPixel(x, y);
+      final lum = (0.299 * p.r + 0.587 * p.g + 0.114 * p.b).round().clamp(
+        0,
+        255,
+      );
+      histL[lum]++;
+    }
+  }
+  final total = w * h;
+  int lumPercentile(double q) {
+    final target = (total * q).round();
+    var acc = 0;
+    for (var i = 0; i < 256; i++) {
+      acc += histL[i];
+      if (acc >= target) return i;
+    }
+    return 255;
+  }
+
+  final p3 = lumPercentile(0.03);
+  final p88 = lumPercentile(0.88);
+  final double blackPt;
+  final double whitePt;
+  if (p88 - p3 < 24 || p3 >= 175) {
+    blackPt = 0.0;
+    whitePt = p88 >= 180 ? math.max(200.0, p88.toDouble()) : 255.0;
+  } else {
+    blackPt = p3.toDouble();
+    whitePt = p88.toDouble();
+  }
+  final invRange = 255.0 / math.max(1.0, whitePt - blackPt);
+
+  // First pass: paper-whitening & contrast stretch.
+  final stretched = img.Image(width: w, height: h, numChannels: 3);
+  for (var y = 0; y < h; y++) {
+    for (var x = 0; x < w; x++) {
+      final p = src.getPixel(x, y);
+      final r = _magicChannel(p.r.toDouble(), blackPt, invRange);
+      final g = _magicChannel(p.g.toDouble(), blackPt, invRange);
+      final b = _magicChannel(p.b.toDouble(), blackPt, invRange);
+      stretched.setPixelRgb(x, y, r, g, b);
+    }
+  }
+
+  // Second pass: crisp unsharp mask on ink edges.
+  final out = img.Image.from(stretched);
+  const amount = 0.45;
+  for (var y = 1; y < h - 1; y++) {
+    for (var x = 1; x < w - 1; x++) {
+      final c = stretched.getPixel(x, y);
+      final n = stretched.getPixel(x, y - 1);
+      final s = stretched.getPixel(x, y + 1);
+      final e = stretched.getPixel(x + 1, y);
+      final wPx = stretched.getPixel(x - 1, y);
+
+      final blurR = (n.r + s.r + e.r + wPx.r + c.r) * 0.2;
+      final blurG = (n.g + s.g + e.g + wPx.g + c.g) * 0.2;
+      final blurB = (n.b + s.b + e.b + wPx.b + c.b) * 0.2;
+
+      final sharpR = (c.r + (c.r - blurR) * amount).round().clamp(0, 255);
+      final sharpG = (c.g + (c.g - blurG) * amount).round().clamp(0, 255);
+      final sharpB = (c.b + (c.b - blurB) * amount).round().clamp(0, 255);
+      out.setPixelRgb(x, y, sharpR, sharpG, sharpB);
+    }
+  }
+  return out;
+}
+
+int _magicChannel(double v, double blackPt, double invRange) {
+  final norm = ((v - blackPt) * invRange / 255.0).clamp(0.0, 1.0);
+  // Push near-paper highlights cleanly to 255 while keeping dark ink crisp.
+  final boosted = norm > 0.78
+      ? (0.78 + (norm - 0.78) * 1.45).clamp(0.0, 1.0)
+      : math.pow(norm, 1.08).toDouble();
+  return (boosted * 255.0).round().clamp(0, 255);
+}
+
+img.Image _applySauvolaBw(img.Image src) {
+  final w = src.width;
+  final h = src.height;
+  final stride = w + 1;
+  final intSum = Float64List(stride * (h + 1));
+  final intSumSq = Float64List(stride * (h + 1));
+  final lum = Uint8List(w * h);
+
+  for (var y = 0; y < h; y++) {
+    var rowSum = 0.0;
+    var rowSumSq = 0.0;
+    final currRow = (y + 1) * stride;
+    final prevRow = y * stride;
+    for (var x = 0; x < w; x++) {
+      final p = src.getPixel(x, y);
+      final l = (0.299 * p.r + 0.587 * p.g + 0.114 * p.b).round().clamp(0, 255);
+      lum[y * w + x] = l;
+      rowSum += l;
+      rowSumSq += l * l;
+      intSum[currRow + x + 1] = intSum[prevRow + x + 1] + rowSum;
+      intSumSq[currRow + x + 1] = intSumSq[prevRow + x + 1] + rowSumSq;
+    }
+  }
+
+  final win = math.min(35, math.max(19, (math.min(w, h) ~/ 18) | 1));
+  final half = win ~/ 2;
+  const k = 0.20;
+  const dynamicRange = 128.0;
+
+  final out = img.Image(width: w, height: h, numChannels: 3);
+  for (var y = 0; y < h; y++) {
+    final y0 = math.max(0, y - half);
+    final y1 = math.min(h - 1, y + half);
+    for (var x = 0; x < w; x++) {
+      final x0 = math.max(0, x - half);
+      final x1 = math.min(w - 1, x + half);
+      final count = (x1 - x0 + 1) * (y1 - y0 + 1);
+
+      final s =
+          intSum[(y1 + 1) * stride + (x1 + 1)] -
+          intSum[y0 * stride + (x1 + 1)] -
+          intSum[(y1 + 1) * stride + x0] +
+          intSum[y0 * stride + x0];
+      final sSq =
+          intSumSq[(y1 + 1) * stride + (x1 + 1)] -
+          intSumSq[y0 * stride + (x1 + 1)] -
+          intSumSq[(y1 + 1) * stride + x0] +
+          intSumSq[y0 * stride + x0];
+
+      final mean = s / count;
+      final variance = math.max(0.0, (sSq / count) - mean * mean);
+      final std = math.sqrt(variance);
+      final threshold = mean * (1.0 + k * ((std / dynamicRange) - 1.0));
+      final luma = lum[y * w + x];
+      // Preserve solid bold ink interiors where local std approaches 0.
+      final isInk = luma <= threshold || (luma < 55 && mean < 95);
+      final val = isInk ? 0 : 255;
+      out.setPixelRgb(x, y, val, val, val);
+    }
+  }
+  return out;
+}
+
+void _applyBrightnessContrastInPlace(
+  img.Image image, {
+  required double brightness,
+  required double contrast,
+}) {
+  final offset = brightness.clamp(-1.0, 1.0) * 128.0;
+  final factor = contrast.clamp(0.5, 2.0);
+  for (var y = 0; y < image.height; y++) {
+    for (var x = 0; x < image.width; x++) {
+      final p = image.getPixel(x, y);
+      final r = ((p.r - 128.0) * factor + 128.0 + offset).round().clamp(0, 255);
+      final g = ((p.g - 128.0) * factor + 128.0 + offset).round().clamp(0, 255);
+      final b = ((p.b - 128.0) * factor + 128.0 + offset).round().clamp(0, 255);
+      image.setPixelRgb(x, y, r, g, b);
+    }
+  }
+}

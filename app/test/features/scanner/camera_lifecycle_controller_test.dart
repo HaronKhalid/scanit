@@ -1,0 +1,263 @@
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:camera/camera.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:scanit/core/models/enhancement_params.dart';
+import 'package:scanit/features/enhancement/image_pipeline.dart';
+import 'package:scanit/features/scanner/camera_lifecycle_controller.dart';
+import 'package:scanit/features/scanner/edge_detector.dart';
+
+class FakeCameraBackendSession implements CameraBackendSession {
+  bool initialized = true;
+  bool disposed = false;
+  int disposeCount = 0;
+  int stopStreamCount = 0;
+  FlashMode lastFlashMode = FlashMode.off;
+  Offset? lastFocusPoint;
+  void Function(CameraFrameData frame)? activeStreamCallback;
+
+  @override
+  bool get isInitialized => initialized && !disposed;
+
+  @override
+  Size? get previewSize => const Size(1280, 720);
+
+  @override
+  Widget buildPreview() => const SizedBox(key: Key('fake_camera_preview'));
+
+  @override
+  Future<void> setFlashMode(FlashMode mode) async {
+    lastFlashMode = mode;
+  }
+
+  @override
+  Future<void> setFocusPoint(Offset point) async {
+    lastFocusPoint = point;
+  }
+
+  @override
+  Future<String> takePicture() async => '/tmp/captured_page.jpg';
+
+  @override
+  Future<void> startImageStream(
+    void Function(CameraFrameData frame) onFrame,
+  ) async {
+    activeStreamCallback = onFrame;
+  }
+
+  @override
+  Future<void> stopImageStream() async {
+    stopStreamCount++;
+    activeStreamCallback = null;
+  }
+
+  @override
+  Future<void> dispose() async {
+    disposed = true;
+    disposeCount++;
+  }
+}
+
+class FakeCameraBackend implements CameraBackend {
+  FakeCameraBackend({this.permissionGranted = true});
+
+  bool permissionGranted;
+  int createCount = 0;
+  ResolutionPreset? lastResolutionPreset;
+  FlashMode? lastInitialFlashMode;
+  final List<FakeCameraBackendSession> createdSessions = [];
+
+  @override
+  Future<bool> requestCameraPermission() async => permissionGranted;
+
+  @override
+  Future<CameraBackendSession?> createAndInitializeSession({
+    required ResolutionPreset resolutionPreset,
+    required FlashMode initialFlashMode,
+  }) async {
+    createCount++;
+    lastResolutionPreset = resolutionPreset;
+    lastInitialFlashMode = initialFlashMode;
+    final session = FakeCameraBackendSession()
+      ..lastFlashMode = initialFlashMode;
+    createdSessions.add(session);
+    return session;
+  }
+}
+
+void main() {
+  group('CameraLifecycleController', () {
+    test('zero hardware creation before initialize() and respects denied permission', () async {
+      final backend = FakeCameraBackend(permissionGranted: false);
+      final controller = CameraLifecycleController(backend: backend);
+
+      expect(controller.state, CameraLifecycleState.uninitialized);
+      expect(backend.createCount, 0);
+      expect(controller.hasActiveSession, isFalse);
+
+      await controller.initialize();
+      expect(backend.createCount, 0);
+      expect(controller.permissionDenied, isTrue);
+      expect(controller.state, CameraLifecycleState.paused);
+
+      controller.dispose();
+      expect(controller.state, CameraLifecycleState.disposed);
+    });
+
+    test('initializes with FlashMode.off and disposes immediately on lifecycle events', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+
+      for (final lifecycleState in [
+        AppLifecycleState.paused,
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.detached,
+      ]) {
+        final backend = FakeCameraBackend();
+        final controller = CameraLifecycleController(backend: backend);
+
+        await controller.initialize();
+        expect(controller.state, CameraLifecycleState.active);
+        expect(backend.createCount, 1);
+        expect(backend.lastResolutionPreset, ResolutionPreset.high);
+        expect(backend.lastInitialFlashMode, FlashMode.off);
+        expect(controller.flashMode, FlashMode.off);
+
+        controller.didChangeAppLifecycleState(lifecycleState);
+        await Future<void>.delayed(Duration.zero);
+
+        expect(controller.state, CameraLifecycleState.paused);
+        expect(controller.hasActiveSession, isFalse);
+        expect(backend.createdSessions.single.stopStreamCount, 1);
+        expect(backend.createdSessions.single.disposeCount, 1);
+
+        controller.dispose();
+      }
+
+      // Direct dispose() while active must also stop image stream and dispose session.
+      final activeBackend = FakeCameraBackend();
+      final activeController = CameraLifecycleController(
+        backend: activeBackend,
+      );
+      await activeController.initialize();
+      expect(activeController.state, CameraLifecycleState.active);
+      activeController.dispose();
+      await Future<void>.delayed(Duration.zero);
+      expect(activeBackend.createdSessions.single.stopStreamCount, 1);
+      expect(activeBackend.createdSessions.single.disposeCount, 1);
+    });
+
+    testWidgets('90s inactivity watchdog releases camera and resumes cleanly', (
+      tester,
+    ) async {
+      final backend = FakeCameraBackend();
+      final controller = CameraLifecycleController(backend: backend);
+
+      await controller.initialize();
+      expect(controller.state, CameraLifecycleState.active);
+
+      // User activity at 50s resets the 90s watchdog.
+      await tester.pump(const Duration(seconds: 50));
+      expect(controller.state, CameraLifecycleState.active);
+      controller.recordUserActivity();
+
+      // Another 60s (110s total, 60s since activity) -> still active!
+      await tester.pump(const Duration(seconds: 60));
+      expect(controller.state, CameraLifecycleState.active);
+      expect(backend.createdSessions.single.disposeCount, 0);
+
+      // Advance past 90s since last activity -> camera released!
+      await tester.pump(const Duration(seconds: 31));
+      expect(controller.state, CameraLifecycleState.paused);
+      expect(controller.isInactivityPaused, isTrue);
+      expect(controller.hasActiveSession, isFalse);
+      expect(backend.createdSessions.single.disposeCount, 1);
+
+      // Resume creates a fresh hardware session.
+      await controller.resumeFromPause();
+      expect(controller.state, CameraLifecycleState.active);
+      expect(controller.isInactivityPaused, isFalse);
+      expect(backend.createCount, 2);
+
+      controller.dispose();
+      await tester.pump();
+    });
+
+    test('throttles lumaY8 frames to <= 4 fps and drops while busy', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      var now = DateTime(2026, 12, 7, 10, 0, 0);
+      var detectCalls = 0;
+      Completer<QuadPoints?>? pendingDetect;
+
+      final detector = EdgeDetector(
+        detectorOverride:
+            (
+              bytes, {
+              int? width,
+              int? height,
+              int? rowStride,
+              ImageBufferFormat format = ImageBufferFormat.encoded,
+            }) {
+              detectCalls++;
+              pendingDetect = Completer<QuadPoints?>();
+              return pendingDetect!.future;
+            },
+      );
+
+      final backend = FakeCameraBackend();
+      final controller = CameraLifecycleController(
+        backend: backend,
+        edgeDetector: detector,
+        clock: () => now,
+      );
+      await controller.initialize();
+
+      final frame = CameraFrameData(
+        width: 64,
+        height: 48,
+        lumaBytes: Uint8List(64 * 48),
+        rowStride: 64,
+      );
+
+      // Frame 1 at t=0 -> accepted, now _isDetecting == true.
+      controller.onFrameForTest(frame);
+      expect(detectCalls, 1);
+      expect(controller.isDetecting, isTrue);
+
+      // Frame 2 at t=300ms while Frame 1 is still detecting -> dropped (busy).
+      now = now.add(const Duration(milliseconds: 300));
+      controller.onFrameForTest(frame);
+      expect(detectCalls, 1);
+      expect(controller.droppedFrameCount, 1);
+
+      // Complete Frame 1.
+      pendingDetect!.complete(
+        const QuadPoints(
+          topLeft: NormPoint(0.1, 0.1),
+          topRight: NormPoint(0.9, 0.1),
+          bottomRight: NormPoint(0.9, 0.9),
+          bottomLeft: NormPoint(0.1, 0.9),
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(controller.isDetecting, isFalse);
+
+      // Frame 3 at t=100ms since Frame 1 start -> dropped (< 250ms interval).
+      now = DateTime(2026, 12, 7, 10, 0, 0, 100);
+      controller.onFrameForTest(frame);
+      expect(detectCalls, 1);
+      expect(controller.droppedFrameCount, 2);
+
+      // Frame 4 at t=260ms since Frame 1 -> accepted.
+      now = DateTime(2026, 12, 7, 10, 0, 0, 260);
+      controller.onFrameForTest(frame);
+      expect(detectCalls, 2);
+
+      pendingDetect!.complete(null);
+      await Future<void>.delayed(Duration.zero);
+      controller.dispose();
+    });
+  });
+}

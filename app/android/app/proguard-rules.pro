@@ -1,0 +1,3 @@
+-keep class com.googlecode.tesseract.android.** { *; }
+-keep class cz.adaptech.tesseract.android.** { *; }
+-keep class com.googlecode.leptonica.android.** { *; }

@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 432 432" width="432" height="432">
+  <defs>
+    <linearGradient id="fgPage" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#E6FFFA"/>
+    </linearGradient>
+    <linearGradient id="fgBeam" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#2DD4BF" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#2DD4BF" stop-opacity="1"/>
+      <stop offset="100%" stop-color="#2DD4BF" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Centered inside 66dp (264px) safe zone around (216,216) -->
+  <circle cx="216" cy="216" r="116" fill="none" stroke="#5EEAD4" stroke-opacity="0.25" stroke-width="7"/>
+  <path d="M 118 158 A 112 112 0 0 1 216 104" fill="none" stroke="#5EEAD4" stroke-width="7" stroke-linecap="round"/>
+  <path d="M 314 274 A 112 112 0 0 1 216 328" fill="none" stroke="#5EEAD4" stroke-width="7" stroke-linecap="round"/>
+
+  <!-- Folded Document Sheet -->
+  <path d="M 154 126 H 242 L 284 168 V 296 A 14 14 0 0 1 270 310 H 154 A 14 14 0 0 1 140 296 V 140 A 14 14 0 0 1 154 126 Z" fill="url(#fgPage)"/>
+  <path d="M 242 126 V 156 A 12 12 0 0 0 254 168 H 284 Z" fill="#5EEAD4"/>
+
+  <!-- Text Lines -->
+  <rect x="164" y="188" width="76" height="10" rx="5" fill="#0B6B63" fill-opacity="0.88"/>
+  <rect x="164" y="210" width="96" height="9" rx="4.5" fill="#0B6B63" fill-opacity="0.38"/>
+  <rect x="164" y="230" width="84" height="9" rx="4.5" fill="#0B6B63" fill-opacity="0.38"/>
+
+  <!-- Scan Beam -->
+  <rect x="128" y="250" width="176" height="6" rx="3" fill="url(#fgBeam)"/>
+  <rect x="164" y="268" width="66" height="9" rx="4.5" fill="#0B6B63" fill-opacity="0.26"/>
+</svg>
