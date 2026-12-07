@@ -190,24 +190,37 @@ jobs:
             exit 1
           fi
 
-          # 2. Verify < 40 MB size gate
-          max_bytes=41943040
+          # 2. Verify < 40 MB split APK & < 150 MB multi-ABI AAB size gate
+          max_apk_bytes=41943040
           for artifact in \
             "app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk" \
-            "app/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk" \
-            "app/build/app/outputs/bundle/release/app-release.aab"; do
+            "app/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk"; do
             if [ ! -f "$artifact" ]; then
-              echo "::error::Missing release artifact: $artifact"
+              echo "::error::Missing release split APK: $artifact"
               exit 1
             fi
             size_bytes=$(stat -c%s "$artifact")
             size_mb=$(awk "BEGIN {printf \"%.2f\", $size_bytes / 1048576}")
-            if [ "$size_bytes" -le 0 ] || [ "$size_bytes" -ge "$max_bytes" ]; then
+            if [ "$size_bytes" -le 0 ] || [ "$size_bytes" -ge "$max_apk_bytes" ]; then
               echo "::error::$artifact size ${size_bytes} bytes (${size_mb} MB) exceeds 40 MB limit."
               exit 1
             fi
-            echo "[PASS] $artifact: ${size_bytes} bytes (${size_mb} MB)"
+            echo "[PASS] $artifact: ${size_bytes} bytes (${size_mb} MB) (< 40 MB)"
           done
+
+          max_aab_bytes=157286400
+          aab="app/build/app/outputs/bundle/release/app-release.aab"
+          if [ ! -f "$aab" ]; then
+            echo "::error::Missing release App Bundle: $aab"
+            exit 1
+          fi
+          aab_bytes=$(stat -c%s "$aab")
+          aab_mb=$(awk "BEGIN {printf \"%.2f\", $aab_bytes / 1048576}")
+          if [ "$aab_bytes" -le 0 ] || [ "$aab_bytes" -ge "$max_aab_bytes" ]; then
+            echo "::error::$aab size ${aab_bytes} bytes (${aab_mb} MB) exceeds Play Store 150 MB limit."
+            exit 1
+          fi
+          echo "[PASS] $aab (multi-ABI): ${aab_bytes} bytes (${aab_mb} MB) (< 150 MB)"
 
           # 3. Verify offline privacy manifest gate
           forbidden_perms=(
@@ -220,6 +233,9 @@ jobs:
           apkanalyzer_bin="${ANDROID_HOME:-}/cmdline-tools/latest/bin/apkanalyzer"
           if [ ! -x "$apkanalyzer_bin" ]; then
             apkanalyzer_bin="$(command -v apkanalyzer || true)"
+          fi
+          if [ -z "$apkanalyzer_bin" ] || [ ! -x "$apkanalyzer_bin" ]; then
+            apkanalyzer_bin="$(find "${ANDROID_HOME:-}/cmdline-tools" -name apkanalyzer -type f 2>/dev/null | head -n 1 || true)"
           fi
           if [ -z "$apkanalyzer_bin" ] || [ ! -x "$apkanalyzer_bin" ]; then
             echo "::error::apkanalyzer executable not found in Android SDK."

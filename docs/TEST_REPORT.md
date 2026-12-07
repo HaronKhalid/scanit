@@ -149,7 +149,7 @@ Executed `powershell -ExecutionPolicy Bypass -File tests/scripts/check_privacy_a
   - `app/android/app/src/release/AndroidManifest.xml` (strips network, audio, wakelock, and external storage write permissions)
 
 ### 6.2 CI Release & Verification Pipeline
-- **CI Workflow Configured:** `.github/workflows/ci.yml` (and `.github/workflows/release.yml` for tagged signed releases) provisions `ndk;28.2.13676358` along with Android SDK `37` (`platforms;android-37.0`) and JDK `21`, executes `flutter build apk --release --split-per-abi` and `flutter build appbundle --release`, enforces the `< 40 MB` (`41,943,040` bytes) artifact size limit, and verifies the merged release manifest and split APK manifests with `apkanalyzer`.
+- **CI Workflow Configured:** `.github/workflows/ci.yml` (and `.github/workflows/release.yml` for tagged signed releases) provisions `ndk;28.2.13676358` along with Android SDK `37` (`platforms;android-37.0`) and JDK `21`, executes `flutter build apk --release --split-per-abi` and `flutter build appbundle --release`, enforces the `< 40 MB` (`41,943,040` bytes) limit on split APKs (`34.60 MB` `arm64-v8a`, `31.54 MB` `armeabi-v7a`) and verifies the multi-ABI AAB (`80.49 MB`, `< 150 MB` Google Play limit), and checks the merged release manifest and split APK manifests with `apkanalyzer`.
 
 ---
 

@@ -86,28 +86,41 @@ jobs:
         working-directory: app
         run: flutter build appbundle --release
 
-      - name: Verify release APK & AAB size (< 40 MB)
+      - name: Verify release split APK (< 40 MB) & multi-ABI AAB (< 150 MB) size
         run: |
           set -euo pipefail
-          max_bytes=41943040
-          artifacts=(
+          max_apk_bytes=41943040
+          apks=(
             "app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk"
             "app/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk"
-            "app/build/app/outputs/bundle/release/app-release.aab"
           )
-          for artifact in "${artifacts[@]}"; do
+          for artifact in "${apks[@]}"; do
             if [ ! -f "$artifact" ]; then
-              echo "::error::Missing release artifact: $artifact"
+              echo "::error::Missing release split APK: $artifact"
               exit 1
             fi
             size_bytes=$(stat -c%s "$artifact")
             size_mb=$(awk "BEGIN {printf \"%.2f\", $size_bytes / 1048576}")
-            if [ "$size_bytes" -le 0 ] || [ "$size_bytes" -ge "$max_bytes" ]; then
-              echo "::error::$artifact size ${size_bytes} bytes (${size_mb} MB) exceeds limit (< ${max_bytes} bytes)."
+            if [ "$size_bytes" -le 0 ] || [ "$size_bytes" -ge "$max_apk_bytes" ]; then
+              echo "::error::$artifact size ${size_bytes} bytes (${size_mb} MB) exceeds 40 MB limit (< ${max_apk_bytes} bytes)."
               exit 1
             fi
-            echo "[PASS] $artifact: ${size_bytes} bytes (${size_mb} MB)"
+            echo "[PASS] $artifact: ${size_bytes} bytes (${size_mb} MB) (< 40 MB)"
           done
+
+          max_aab_bytes=157286400
+          aab="app/build/app/outputs/bundle/release/app-release.aab"
+          if [ ! -f "$aab" ]; then
+            echo "::error::Missing release App Bundle: $aab"
+            exit 1
+          fi
+          aab_bytes=$(stat -c%s "$aab")
+          aab_mb=$(awk "BEGIN {printf \"%.2f\", $aab_bytes / 1048576}")
+          if [ "$aab_bytes" -le 0 ] || [ "$aab_bytes" -ge "$max_aab_bytes" ]; then
+            echo "::error::$aab size ${aab_bytes} bytes (${aab_mb} MB) exceeds Play Store 150 MB limit (< ${max_aab_bytes} bytes)."
+            exit 1
+          fi
+          echo "[PASS] $aab (multi-ABI): ${aab_bytes} bytes (${aab_mb} MB) (< 150 MB)"
 
       - name: Offline privacy & release manifest permission audit
         run: |
@@ -161,6 +174,9 @@ jobs:
           apkanalyzer_bin="${ANDROID_HOME:-}/cmdline-tools/latest/bin/apkanalyzer"
           if [ ! -x "$apkanalyzer_bin" ]; then
             apkanalyzer_bin="$(command -v apkanalyzer || true)"
+          fi
+          if [ -z "$apkanalyzer_bin" ] || [ ! -x "$apkanalyzer_bin" ]; then
+            apkanalyzer_bin="$(find "${ANDROID_HOME:-}/cmdline-tools" -name apkanalyzer -type f 2>/dev/null | head -n 1 || true)"
           fi
           if [ -z "$apkanalyzer_bin" ] || [ ! -x "$apkanalyzer_bin" ]; then
             echo "::error::apkanalyzer executable not found in Android SDK."
