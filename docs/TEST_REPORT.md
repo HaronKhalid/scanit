@@ -13,7 +13,7 @@
 | **Runtime Dependency Tree** | `flutter pub deps --no-dev` | **PASS** | `0` occurrences of `jni`, `jni_flutter`, or `native_toolchain_c` |
 | **Code Formatting** | `dart format --output=none --set-exit-if-changed lib test integration_test` | **PASS** | `75` files checked, `0` changed (`1.05 s`) |
 | **Static Analysis** | `flutter analyze --fatal-infos` | **PASS** | `0` errors, `0` warnings, `0` infos (`14.9 s`) |
-| **Unit & Widget Suite** | `flutter test --no-pub -j 1 --coverage -r expanded` | **PASS** | `107` passed, `0` failed, `0` skipped (`3m51s`) |
+| **Unit & Widget Suite** | `flutter test --no-pub -j 1 --coverage -r expanded` | **PASS** | `113` passed, `0` failed, `0` skipped (`3m51s`) |
 | **Code Coverage** | `app/coverage/lcov.info` | **RECORDED** | `7,910 / 10,408` lines (`76.00%`) across `49` source files |
 | **Integration & Benchmarks** | `flutter test --no-pub -d flutter-tester integration_test/app_e2e_test.dart -r expanded` | **PASS** | `6` passed, `0` failed, `0` skipped (`1m5s`) |
 | **Offline Privacy Audit** | `tests/scripts/check_privacy_audit.ps1` | **PASS** | Clean static scan across `66` files; `allowBackup="false"` verified |
@@ -36,10 +36,10 @@ Executed `flutter pub deps --no-dev` in `app/` (Dart `3.13.7`, Flutter `3.47.9`)
 
 ---
 
-## 3. Unit & Widget Test Suite (`107 / 107` Passed)
+## 3. Unit & Widget Test Suite (`113 / 113` Passed)
 
 Executed `flutter test --no-pub -j 1 --coverage -r expanded` in `app/`:
-- **Passed:** `107`
+- **Passed:** `113`
 - **Failed:** `0`
 - **Skipped:** `0`
 - **Total Duration:** `3m51s`

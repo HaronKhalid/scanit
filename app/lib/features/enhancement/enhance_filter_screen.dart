@@ -360,6 +360,8 @@ class _EnhanceFilterScreenState extends ConsumerState<EnhanceFilterScreen> {
           _pages.length > 1
               ? 'Enhance ($pageIdx/$totalPages)'
               : l10n.screenEnhanceTitle,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
         ),
         actions: [
           if (_pages.length > 1)

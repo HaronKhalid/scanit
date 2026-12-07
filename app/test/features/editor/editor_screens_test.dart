@@ -507,5 +507,130 @@ void main() {
         expect(allDocs!.length, 3);
       },
     );
+
+    testWidgets(
+      '360dp narrow phone: Pages cards un-squished, Annotate bar non-overflowing, tapping page unfocuses keyboard, and Save persists edited title',
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 780);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final now = DateTime.fromMillisecondsSinceEpoch(1700000000000);
+        final jpeg = _makeSyntheticJpeg(width: 200, height: 280);
+        await tester.runAsync(() async {
+          const pageId = 'p1';
+          final orig = vault.originalPageRelPath('doc-narrow', pageId);
+          final proc = vault.processedPageRelPath('doc-narrow', pageId);
+          final thumb = vault.pageThumbnailRelPath('doc-narrow', pageId);
+          await vault.writeBytesAtomic(orig, jpeg);
+          await vault.writeBytesAtomic(proc, jpeg);
+          await vault.writeBytesAtomic(thumb, jpeg);
+          await repo.insertDocumentWithPages(
+            ScanDocument(
+              id: 'doc-narrow',
+              title: 'Scan 2026-12-08 00:10',
+              sourceType: DocumentSourceType.scan,
+              pageCount: 1,
+              byteSize: jpeg.length,
+              thumbnailRelPath: thumb,
+              createdAt: now,
+              updatedAt: now,
+            ),
+            [
+              ScanPage(
+                id: pageId,
+                documentId: 'doc-narrow',
+                pageIndex: 0,
+                originalRelPath: orig,
+                processedRelPath: proc,
+                thumbnailRelPath: thumb,
+                width: 200,
+                height: 280,
+              ),
+            ],
+          );
+        });
+
+        await tester.pumpWidget(
+          wrapWithApp(
+            DocumentEditorScreen(
+              documentId: 'doc-narrow',
+              onAddPageRequested: () async {},
+              useIsolate: false,
+            ),
+          ),
+        );
+        await _pumpUntilAsync(
+          tester,
+          waitFor: find.text('Scan 2026-12-08 00:10'),
+        );
+
+        expect(tester.takeException(), isNull);
+
+        // Verify Pages card text has ample horizontal width (not squished vertically).
+        final pageTitleSize = tester.getSize(find.text('Page 1'));
+        expect(pageTitleSize.width, greaterThanOrEqualTo(50));
+        expect(pageTitleSize.height, lessThanOrEqualTo(32));
+
+        final subtitleSize = tester.getSize(
+          find.text('Tap to annotate · Drag to reorder'),
+        );
+        expect(subtitleSize.width, greaterThanOrEqualTo(110));
+        expect(subtitleSize.height, lessThanOrEqualTo(48));
+
+        // Edit document title WITHOUT pressing Enter/submitted.
+        await tester.tap(find.bySemanticsLabel('Edit document title'));
+        await tester.pump();
+        expect(
+          find.byKey(const ValueKey('editor_title_text_field')),
+          findsOneWidget,
+        );
+        await tester.enterText(
+          find.byKey(const ValueKey('editor_title_text_field')),
+          'Renamed Invoice',
+        );
+        await tester.pump();
+
+        // Tapping a page card in Pages mode must unfocus keyboard & close title TextField.
+        await tester.tap(find.text('Page 1'));
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(
+          find.byKey(const ValueKey('editor_title_text_field')),
+          findsNothing,
+        );
+        expect(find.text('Renamed Invoice'), findsOneWidget);
+        expect(
+          FocusManager.instance.primaryFocus?.context?.widget is EditableText,
+          isFalse,
+        );
+
+        // Select Ink tool in Annotate tab on 360dp width (color + stroke dropdown must not overflow).
+        await tester.tap(find.bySemanticsLabel('Ink tool'));
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+
+        // Switch back to Pages tab cleanly without keyboard popping up.
+        await tester.tap(find.text('Pages'));
+        await tester.pump();
+        expect(
+          find.byKey(const ValueKey('editor_title_text_field')),
+          findsNothing,
+        );
+        expect(tester.takeException(), isNull);
+
+        // Tap Save -> edited title must persist to SQLite!
+        await tester.tap(find.bySemanticsLabel('Save edits'));
+        await _pumpUntilAsync(
+          tester,
+          waitFor: find.text('Changes saved offline'),
+        );
+
+        final persistedDoc = await tester.runAsync(
+          () => repo.getDocument('doc-narrow'),
+        );
+        expect(persistedDoc?.title, 'Renamed Invoice');
+      },
+    );
   });
 }

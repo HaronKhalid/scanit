@@ -304,4 +304,40 @@ void main() {
     expect(inspector, findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    '360x780 narrow phone: grid and list cards render cleanly with zero overlap or overflow',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 780);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      registerCleanup(tester);
+
+      await tester.runAsync(seedSampleDocs);
+      await tester.pumpWidget(buildHarness());
+      await _pumpAsyncIo(
+        tester,
+        waitForSpinner: true,
+        waitForFinder: find.text('Monthly Utility Bill'),
+      );
+
+      expect(tester.takeException(), isNull);
+
+      // Grid card: 3p badge sits in thumbnail area and must not overlap title text.
+      final badgeRectGrid = tester.getRect(find.text('3p').first);
+      final titleRectGrid = tester.getRect(find.text('Monthly Utility Bill'));
+      expect(badgeRectGrid.overlaps(titleRectGrid), isFalse);
+
+      // Toggle to List view on 360dp width.
+      await tester.tap(find.byIcon(Icons.view_list_outlined));
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(tester.takeException(), isNull);
+
+      // List tile: 3p badge must not overlap title or metadata text.
+      final badgeRectList = tester.getRect(find.text('3p').first);
+      final titleRectList = tester.getRect(find.text('Monthly Utility Bill'));
+      expect(badgeRectList.overlaps(titleRectList), isFalse);
+    },
+  );
 }

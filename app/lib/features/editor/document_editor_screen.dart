@@ -20,6 +20,7 @@ import '../../core/utils/lru_memory_cache.dart';
 import '../../core/widgets/empty_state_view.dart';
 import '../../l10n/app_localizations.dart';
 import '../enhancement/image_pipeline.dart';
+import '../library/library_controller.dart';
 import '../reader/pdf_page_renderer.dart';
 import 'annotation_overlay.dart';
 import 'pdf_manipulation_service.dart';
@@ -456,6 +457,7 @@ class _DocumentEditorScreenState extends ConsumerState<DocumentEditorScreen> {
   }
 
   Future<void> _saveTitle(String rawTitle) async {
+    FocusScope.of(context).unfocus();
     final doc = _document;
     if (doc == null) return;
     final trimmed = rawTitle.trim();
@@ -467,22 +469,37 @@ class _DocumentEditorScreenState extends ConsumerState<DocumentEditorScreen> {
       return;
     }
     final repo = ref.read(libraryRepositoryProvider);
-    await repo.renameDocument(doc.id, trimmed);
+    final updatedDoc = doc.copyWith(title: trimmed, updatedAt: DateTime.now());
+    await repo.updateDocument(updatedDoc);
     if (!mounted) return;
     setState(() {
-      _document = doc.copyWith(title: trimmed, updatedAt: DateTime.now());
+      _document = updatedDoc;
+      _titleController.text = trimmed;
       _isEditingTitle = false;
     });
+    await ref.read(libraryControllerProvider.notifier).refresh();
+  }
+
+  String _effectiveTitle(ScanDocument doc) {
+    final edited = _titleController.text.trim();
+    return edited.isNotEmpty ? edited : doc.title;
   }
 
   Future<void> _saveChanges({bool showFeedback = true}) async {
+    FocusScope.of(context).unfocus();
     final doc = _document;
     if (doc == null || _isSaving) return;
-    setState(() => _isSaving = true);
+    setState(() {
+      _isSaving = true;
+      _isEditingTitle = false;
+    });
 
     try {
       final repo = ref.read(libraryRepositoryProvider);
       final vault = ref.read(vaultStorageProvider);
+      final pendingTitle = _titleController.text.trim();
+      final resolvedTitle = pendingTitle.isNotEmpty ? pendingTitle : doc.title;
+      final titleChanged = resolvedTitle != doc.title;
 
       if (_isImportedPdf && doc.importedPdfRelPath != null) {
         final pdfFile = await vault.resolveFile(doc.importedPdfRelPath!);
@@ -547,8 +564,16 @@ class _DocumentEditorScreenState extends ConsumerState<DocumentEditorScreen> {
             _annotationsByPage = {};
           }
           final updatedDoc = doc.copyWith(
+            title: resolvedTitle,
             pageCount: _pdfTransforms.length,
             byteSize: bytes.length,
+            updatedAt: DateTime.now(),
+          );
+          await repo.updateDocument(updatedDoc);
+          _document = updatedDoc;
+        } else if (titleChanged) {
+          final updatedDoc = doc.copyWith(
+            title: resolvedTitle,
             updatedAt: DateTime.now(),
           );
           await repo.updateDocument(updatedDoc);
@@ -613,14 +638,25 @@ class _DocumentEditorScreenState extends ConsumerState<DocumentEditorScreen> {
           await repo.updatePage(updated);
           _scanPages[i] = updated;
         }
-        _document = await repo.getDocument(doc.id) ?? _document;
+        var refreshed = await repo.getDocument(doc.id) ?? _document;
+        if (titleChanged && refreshed != null) {
+          refreshed = refreshed.copyWith(
+            title: resolvedTitle,
+            updatedAt: DateTime.now(),
+          );
+          await repo.updateDocument(refreshed);
+        }
+        _document = refreshed;
       }
 
       if (!mounted) return;
+      _titleController.text = _document?.title ?? resolvedTitle;
       setState(() {
         _hasUnsavedChanges = false;
         _isSaving = false;
       });
+      await ref.read(libraryControllerProvider.notifier).refresh();
+      if (!mounted) return;
       if (showFeedback) {
         ScaffoldMessenger.of(
           context,
@@ -1176,24 +1212,37 @@ class _DocumentEditorScreenState extends ConsumerState<DocumentEditorScreen> {
       appBar: AppBar(
         title: _isEditingTitle
             ? TextField(
+                key: const ValueKey('editor_title_text_field'),
                 controller: _titleController,
                 autofocus: true,
+                textInputAction: TextInputAction.done,
                 decoration: const InputDecoration(
                   border: InputBorder.none,
                   isDense: true,
                 ),
+                onChanged: (val) {
+                  final dirty = val.trim() != doc.title;
+                  if (dirty && !_hasUnsavedChanges) {
+                    setState(() => _hasUnsavedChanges = true);
+                  }
+                },
                 onSubmitted: _saveTitle,
+                onTapOutside: (_) => FocusScope.of(context).unfocus(),
               )
             : Semantics(
                 label: 'Edit document title',
                 button: true,
+                excludeSemantics: true,
                 child: InkWell(
                   onTap: () => setState(() => _isEditingTitle = true),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Flexible(
-                        child: Text(doc.title, overflow: TextOverflow.ellipsis),
+                        child: Text(
+                          _effectiveTitle(doc),
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                       const SizedBox(width: 4),
                       const Icon(Icons.edit_outlined, size: 16),
@@ -1201,46 +1250,66 @@ class _DocumentEditorScreenState extends ConsumerState<DocumentEditorScreen> {
                   ),
                 ),
               ),
-        actions: [
-          Semantics(
-            label: 'Undo edit',
-            button: true,
-            child: IconButton(
-              onPressed: _undoStack.isNotEmpty ? _undo : null,
-              icon: const Icon(Icons.undo),
-              tooltip: 'Undo',
-            ),
-          ),
-          Semantics(
-            label: 'Redo edit',
-            button: true,
-            child: IconButton(
-              onPressed: _redoStack.isNotEmpty ? _redo : null,
-              icon: const Icon(Icons.redo),
-              tooltip: 'Redo',
-            ),
-          ),
-          Semantics(
-            label: 'Save edits',
-            button: true,
-            child: IconButton(
-              onPressed: _isSaving ? null : () => _saveChanges(),
-              icon: const Icon(Icons.save_outlined),
-              tooltip: l10n.actionSave,
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.only(right: ScanItTokens.spaceSm),
-            child: Semantics(
-              label: 'Export document',
-              button: true,
-              child: FilledButton(
-                onPressed: _isSaving ? null : _handleExport,
-                child: const Text('Export'),
-              ),
-            ),
-          ),
-        ],
+        actions: _isEditingTitle
+            ? [
+                Semantics(
+                  label: 'Done editing title',
+                  button: true,
+                  child: IconButton(
+                    onPressed: () => _saveTitle(_titleController.text),
+                    icon: const Icon(Icons.check),
+                    tooltip: l10n.actionSave,
+                  ),
+                ),
+              ]
+            : [
+                Semantics(
+                  label: 'Undo edit',
+                  button: true,
+                  child: IconButton(
+                    visualDensity: VisualDensity.compact,
+                    onPressed: _undoStack.isNotEmpty ? _undo : null,
+                    icon: const Icon(Icons.undo),
+                    tooltip: 'Undo',
+                  ),
+                ),
+                Semantics(
+                  label: 'Redo edit',
+                  button: true,
+                  child: IconButton(
+                    visualDensity: VisualDensity.compact,
+                    onPressed: _redoStack.isNotEmpty ? _redo : null,
+                    icon: const Icon(Icons.redo),
+                    tooltip: 'Redo',
+                  ),
+                ),
+                Semantics(
+                  label: 'Save edits',
+                  button: true,
+                  child: IconButton(
+                    visualDensity: VisualDensity.compact,
+                    onPressed: _isSaving ? null : () => _saveChanges(),
+                    icon: const Icon(Icons.save_outlined),
+                    tooltip: l10n.actionSave,
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(right: ScanItTokens.spaceSm),
+                  child: Semantics(
+                    label: 'Export document',
+                    button: true,
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: ScanItTokens.spaceMd,
+                        ),
+                      ),
+                      onPressed: _isSaving ? null : _handleExport,
+                      child: const Text('Export'),
+                    ),
+                  ),
+                ),
+              ],
       ),
       body: Column(
         children: [
@@ -1272,7 +1341,11 @@ class _DocumentEditorScreenState extends ConsumerState<DocumentEditorScreen> {
                     ],
                     selected: {_activeTab},
                     onSelectionChanged: (sel) {
-                      setState(() => _activeTab = sel.first);
+                      FocusScope.of(context).unfocus();
+                      setState(() {
+                        _isEditingTitle = false;
+                        _activeTab = sel.first;
+                      });
                     },
                   ),
                 ),
@@ -1295,13 +1368,13 @@ class _DocumentEditorScreenState extends ConsumerState<DocumentEditorScreen> {
         // PDF & Page Management Action Strip
         Container(
           width: double.infinity,
-          padding: const EdgeInsets.symmetric(
-            horizontal: ScanItTokens.spaceLg,
-            vertical: ScanItTokens.spaceSm,
-          ),
           color: tokens.bgSurfaceElevated,
           child: SingleChildScrollView(
             scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(
+              horizontal: ScanItTokens.spaceLg,
+              vertical: ScanItTokens.spaceSm,
+            ),
             child: Row(
               children: [
                 if (!_isImportedPdf) ...[
@@ -1396,6 +1469,12 @@ class _DocumentEditorScreenState extends ConsumerState<DocumentEditorScreen> {
               final previewTurns = _pendingPreviewTurns(index);
               final annCount = _annotationsByPage[index]?.length ?? 0;
               final isSelected = _selectedGridIndices.contains(index);
+              final subtitleText = [
+                if (quarterTurns != 0) '${quarterTurns * 90}° rotated',
+                if (annCount > 0) '$annCount annotations',
+                if (quarterTurns == 0 && annCount == 0)
+                  'Tap to annotate · Drag to reorder',
+              ].join(' · ');
 
               return Card(
                 key: ValueKey(
@@ -1413,103 +1492,133 @@ class _DocumentEditorScreenState extends ConsumerState<DocumentEditorScreen> {
                     width: isSelected ? 2 : 1,
                   ),
                 ),
-                child: ListTile(
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: ScanItTokens.spaceMd,
-                    vertical: ScanItTokens.spaceSm,
-                  ),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
                   onTap: () {
+                    FocusScope.of(context).unfocus();
                     setState(() {
+                      _isEditingTitle = false;
                       _activePageIndex = index;
                       _activeTab = _EditorTab.annotate;
                     });
                   },
-                  leading: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Checkbox(
-                        value: isSelected,
-                        onChanged: (v) {
-                          setState(() {
-                            if (v == true) {
-                              _selectedGridIndices.add(index);
-                            } else {
-                              _selectedGridIndices.remove(index);
-                            }
-                          });
-                        },
-                      ),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(
-                          ScanItTokens.radiusXs,
-                        ),
-                        child: SizedBox(
-                          width: 48,
-                          height: 64,
-                          child: FutureBuilder<Uint8List?>(
-                            future: _loadPageBytes(index, thumb: true),
-                            builder: (ctx, snap) {
-                              if (snap.data == null) {
-                                return Container(
-                                  color: tokens.bgSurfaceSunken,
-                                  child: const Icon(Icons.description_outlined),
-                                );
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: ScanItTokens.spaceSm,
+                      vertical: ScanItTokens.spaceSm,
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Checkbox(
+                          value: isSelected,
+                          onChanged: (v) {
+                            FocusScope.of(context).unfocus();
+                            setState(() {
+                              if (v == true) {
+                                _selectedGridIndices.add(index);
+                              } else {
+                                _selectedGridIndices.remove(index);
                               }
-                              return RotatedBox(
-                                quarterTurns: previewTurns,
-                                child: Image.memory(
-                                  snap.data!,
-                                  fit: BoxFit.cover,
-                                ),
-                              );
-                            },
+                            });
+                          },
+                        ),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(
+                            ScanItTokens.radiusXs,
+                          ),
+                          child: SizedBox(
+                            width: 48,
+                            height: 64,
+                            child: FutureBuilder<Uint8List?>(
+                              future: _loadPageBytes(index, thumb: true),
+                              builder: (ctx, snap) {
+                                if (snap.data == null) {
+                                  return Container(
+                                    color: tokens.bgSurfaceSunken,
+                                    child: const Icon(
+                                      Icons.description_outlined,
+                                    ),
+                                  );
+                                }
+                                return RotatedBox(
+                                  quarterTurns: previewTurns,
+                                  child: Image.memory(
+                                    snap.data!,
+                                    fit: BoxFit.cover,
+                                  ),
+                                );
+                              },
+                            ),
                           ),
                         ),
-                      ),
-                    ],
-                  ),
-                  title: Text('Page ${index + 1}'),
-                  subtitle: Text(
-                    [
-                      if (quarterTurns != 0) '${quarterTurns * 90}° rotated',
-                      if (annCount > 0) '$annCount annotations',
-                      if (quarterTurns == 0 && annCount == 0)
-                        'Tap to annotate · Drag to reorder',
-                    ].join(' · '),
-                  ),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Semantics(
-                        label: 'Rotate page ${index + 1}',
-                        button: true,
-                        child: IconButton(
-                          onPressed: () => _rotatePage(index),
-                          icon: const Icon(Icons.rotate_right),
-                          tooltip: 'Rotate 90°',
-                        ),
-                      ),
-                      Semantics(
-                        label: 'Delete page ${index + 1}',
-                        button: true,
-                        child: IconButton(
-                          onPressed: () => _deletePage(index),
-                          icon: Icon(
-                            Icons.delete_outline,
-                            color: tokens.statusDanger,
+                        const SizedBox(width: ScanItTokens.spaceMd),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                'Page ${index + 1}',
+                                style: Theme.of(context).textTheme.titleMedium,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                subtitleText,
+                                style: Theme.of(context).textTheme.bodySmall,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              const SizedBox(height: 2),
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Semantics(
+                                    label: 'Rotate page ${index + 1}',
+                                    button: true,
+                                    child: IconButton(
+                                      visualDensity: VisualDensity.compact,
+                                      onPressed: () {
+                                        FocusScope.of(context).unfocus();
+                                        _rotatePage(index);
+                                      },
+                                      icon: const Icon(Icons.rotate_right),
+                                      tooltip: 'Rotate 90°',
+                                    ),
+                                  ),
+                                  Semantics(
+                                    label: 'Delete page ${index + 1}',
+                                    button: true,
+                                    child: IconButton(
+                                      visualDensity: VisualDensity.compact,
+                                      onPressed: () {
+                                        FocusScope.of(context).unfocus();
+                                        _deletePage(index);
+                                      },
+                                      icon: Icon(
+                                        Icons.delete_outline,
+                                        color: tokens.statusDanger,
+                                      ),
+                                      tooltip: 'Delete page',
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
                           ),
-                          tooltip: 'Delete page',
                         ),
-                      ),
-                      ReorderableDragStartListener(
-                        index: index,
-                        child: const SizedBox(
-                          width: ScanItTokens.minTouchTarget,
-                          height: ScanItTokens.minTouchTarget,
-                          child: Center(child: Icon(Icons.drag_handle)),
+                        ReorderableDragStartListener(
+                          index: index,
+                          child: const SizedBox(
+                            width: ScanItTokens.minTouchTarget,
+                            height: ScanItTokens.minTouchTarget,
+                            child: Center(child: Icon(Icons.drag_handle)),
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               );
@@ -1554,9 +1663,13 @@ class _DocumentEditorScreenState extends ConsumerState<DocumentEditorScreen> {
                 icon: const Icon(Icons.chevron_left),
                 tooltip: 'Previous page',
               ),
-              Text(
-                'Page ${safeIndex + 1} of $_pageCount',
-                style: Theme.of(context).textTheme.labelLarge,
+              Flexible(
+                child: Text(
+                  'Page ${safeIndex + 1} of $_pageCount',
+                  style: Theme.of(context).textTheme.labelLarge,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
               IconButton(
                 onPressed: safeIndex + 1 < _pageCount
@@ -1649,63 +1762,68 @@ class _DocumentEditorScreenState extends ConsumerState<DocumentEditorScreen> {
             _activeTool == EditorAnnotationTool.shapeRect ||
             _activeTool == EditorAnnotationTool.shapeArrow)
           Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: ScanItTokens.spaceLg,
-              vertical: ScanItTokens.spaceXs,
-            ),
+            width: double.infinity,
             decoration: BoxDecoration(
               color: tokens.bgSurfaceElevated,
               border: Border(top: BorderSide(color: tokens.borderSubtle)),
             ),
-            child: Row(
-              children: [
-                for (final hex in _annotationColors)
-                  Semantics(
-                    label: 'Annotation color 0x${hex.toRadixString(16)}',
-                    selected: _activeColorHex == hex,
-                    button: true,
-                    child: InkResponse(
-                      onTap: () => setState(() => _activeColorHex = hex),
-                      radius: 24,
-                      child: SizedBox(
-                        width: ScanItTokens.minTouchTarget,
-                        height: ScanItTokens.minTouchTarget,
-                        child: Center(
-                          child: Container(
-                            width: 26,
-                            height: 26,
-                            decoration: BoxDecoration(
-                              color: Color(hex),
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: _activeColorHex == hex
-                                    ? tokens.brandPrimary
-                                    : tokens.borderSubtle,
-                                width: _activeColorHex == hex ? 2.5 : 1,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(
+                horizontal: ScanItTokens.spaceLg,
+                vertical: ScanItTokens.spaceXs,
+              ),
+              child: Row(
+                children: [
+                  for (final hex in _annotationColors)
+                    Semantics(
+                      label: 'Annotation color 0x${hex.toRadixString(16)}',
+                      selected: _activeColorHex == hex,
+                      button: true,
+                      child: InkResponse(
+                        onTap: () => setState(() => _activeColorHex = hex),
+                        radius: 24,
+                        child: SizedBox(
+                          width: ScanItTokens.minTouchTarget,
+                          height: ScanItTokens.minTouchTarget,
+                          child: Center(
+                            child: Container(
+                              width: 26,
+                              height: 26,
+                              decoration: BoxDecoration(
+                                color: Color(hex),
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: _activeColorHex == hex
+                                      ? tokens.brandPrimary
+                                      : tokens.borderSubtle,
+                                  width: _activeColorHex == hex ? 2.5 : 1,
+                                ),
                               ),
                             ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-                const Spacer(),
-                if (_activeTool == EditorAnnotationTool.ink ||
-                    _activeTool == EditorAnnotationTool.shapeRect ||
-                    _activeTool == EditorAnnotationTool.shapeArrow)
-                  DropdownButton<double>(
-                    value: _strokeWidth,
-                    underline: const SizedBox.shrink(),
-                    items: const [
-                      DropdownMenuItem(value: 2.0, child: Text('Thin')),
-                      DropdownMenuItem(value: 3.0, child: Text('Medium')),
-                      DropdownMenuItem(value: 6.0, child: Text('Bold')),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) setState(() => _strokeWidth = v);
-                    },
-                  ),
-              ],
+                  if (_activeTool == EditorAnnotationTool.ink ||
+                      _activeTool == EditorAnnotationTool.shapeRect ||
+                      _activeTool == EditorAnnotationTool.shapeArrow) ...[
+                    const SizedBox(width: ScanItTokens.spaceMd),
+                    DropdownButton<double>(
+                      value: _strokeWidth,
+                      underline: const SizedBox.shrink(),
+                      items: const [
+                        DropdownMenuItem(value: 2.0, child: Text('Thin')),
+                        DropdownMenuItem(value: 3.0, child: Text('Medium')),
+                        DropdownMenuItem(value: 6.0, child: Text('Bold')),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) setState(() => _strokeWidth = v);
+                      },
+                    ),
+                  ],
+                ],
+              ),
             ),
           ),
 

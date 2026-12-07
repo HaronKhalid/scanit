@@ -50,14 +50,14 @@
 
 ScanIt's UI/UX system, brand marks, adaptive launcher icons, and responsive phone/tablet wireframes live in [`design/`](design/README.md).
 
-### Brand Marks (`design/logos/`) — Approved Primary Mark: **Concept 1 (Aperture Page)**
+### Brand Marks (`design/logos/`) — Approved Primary Mark:
 
-**Concept 1: Aperture Page** is the selected and approved primary ScanIt app icon and brand mark across the Android launcher (`design/icons/ic_launcher_1024.png` and `mipmap-*`), in-app branding, and documentation.
+**Aperture Page** is the primary ScanIt app icon and brand mark across the Android launcher (`design/icons/ic_launcher_1024.png` and `mipmap-*`), in-app branding, and documentation.
 
-| **Concept 1: Aperture Page (Primary App Icon & Brand Mark)** | Concept 2: Folded Prism | Concept 3: Corner Brackets |
-| :---: | :---: | :---: |
-| <img src="design/logos/concept-1.png" alt="Concept 1 — Aperture Page (Primary Brand Mark)" width="148" /> | <img src="design/logos/concept-2.png" alt="Concept 2 — Folded Prism" width="140" /> | <img src="design/logos/concept-3.png" alt="Concept 3 — Corner Brackets" width="140" /> |
-| [`concept-1-aperture-page.svg`](design/logos/concept-1-aperture-page.svg) · [`ic_launcher_1024.png`](design/icons/ic_launcher_1024.png) | [`concept-2-folded-prism.svg`](design/logos/concept-2-folded-prism.svg) | [`concept-3-corner-brackets.svg`](design/logos/concept-3-corner-brackets.svg) |
+| **Aperture Page (Primary App Icon & Brand Mark)** |
+| :---: |
+| <img src="design/logos/concept-1.png" alt="Aperture Page (Primary Brand Mark)" width="148" /> |
+| [`concept-1-aperture-page.svg`](design/logos/concept-1-aperture-page.svg) · [`ic_launcher_1024.png`](design/icons/ic_launcher_1024.png) |
 
 ### Screen Screenshots (Light & Dark Modes)
 

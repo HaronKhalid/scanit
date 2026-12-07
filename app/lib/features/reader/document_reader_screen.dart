@@ -590,22 +590,27 @@ class _DocumentReaderScreenState extends ConsumerState<DocumentReaderScreen> {
               ),
               child: Text(
                 counterText,
+                maxLines: 1,
+                softWrap: false,
                 style: Theme.of(context).textTheme.labelLarge?.copyWith(
                   fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
             ),
             IconButton(
+              visualDensity: VisualDensity.compact,
               onPressed: _matches.isEmpty ? null : () => _stepMatch(-1),
               tooltip: 'Previous match',
               icon: const Icon(Icons.keyboard_arrow_up),
             ),
             IconButton(
+              visualDensity: VisualDensity.compact,
               onPressed: _matches.isEmpty ? null : () => _stepMatch(1),
               tooltip: 'Next match',
               icon: const Icon(Icons.keyboard_arrow_down),
             ),
             IconButton(
+              visualDensity: VisualDensity.compact,
               onPressed: _toggleSearch,
               tooltip: l10n.actionCancel,
               icon: const Icon(Icons.close),
@@ -692,79 +697,86 @@ class _DocumentReaderScreenState extends ConsumerState<DocumentReaderScreen> {
         ),
         child: SafeArea(
           top: false,
-          child: Row(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Expanded(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Padding(
+              if (_totalPages > 1)
+                Slider(
+                  value: _currentPage.toDouble().clamp(
+                    0.0,
+                    (_totalPages - 1).toDouble(),
+                  ),
+                  min: 0,
+                  max: (_totalPages - 1).toDouble(),
+                  divisions: _totalPages - 1,
+                  label: l10n.pageIndicator(_currentPage + 1, _totalPages),
+                  onChanged: (value) {
+                    _jumpToPage(value.round());
+                  },
+                ),
+              Row(
+                children: [
+                  Expanded(
+                    child: Padding(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: ScanItTokens.spaceSm,
+                        horizontal: ScanItTokens.spaceXs,
                       ),
                       child: Text(
                         l10n.pageIndicator(_currentPage + 1, _totalPages),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: Theme.of(context).textTheme.labelLarge?.copyWith(
                           fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                       ),
                     ),
-                    if (_totalPages > 1)
-                      Slider(
-                        value: _currentPage.toDouble().clamp(
-                          0.0,
-                          (_totalPages - 1).toDouble(),
-                        ),
-                        min: 0,
-                        max: (_totalPages - 1).toDouble(),
-                        divisions: _totalPages - 1,
-                        label: l10n.pageIndicator(
-                          _currentPage + 1,
-                          _totalPages,
-                        ),
-                        onChanged: (value) {
-                          _jumpToPage(value.round());
-                        },
-                      ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: ScanItTokens.spaceSm),
-              Semantics(
-                label: 'Zoom out',
-                button: true,
-                child: IconButton(
-                  onPressed: _currentScale <= _minScale
-                      ? null
-                      : () => _setZoomScale(_currentScale - _zoomStep),
-                  tooltip: 'Zoom out',
-                  icon: const Icon(Icons.remove),
-                ),
-              ),
-              Semantics(
-                label: 'Reset zoom $zoomPercent%',
-                button: true,
-                child: TextButton(
-                  onPressed: _resetZoom,
-                  child: Text(
-                    '$zoomPercent%',
-                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                      fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                  const SizedBox(width: ScanItTokens.spaceSm),
+                  Semantics(
+                    label: 'Zoom out',
+                    button: true,
+                    child: IconButton(
+                      visualDensity: VisualDensity.compact,
+                      onPressed: _currentScale <= _minScale
+                          ? null
+                          : () => _setZoomScale(_currentScale - _zoomStep),
+                      tooltip: 'Zoom out',
+                      icon: const Icon(Icons.remove),
                     ),
                   ),
-                ),
-              ),
-              Semantics(
-                label: 'Zoom in',
-                button: true,
-                child: IconButton(
-                  onPressed: _currentScale >= _maxScale
-                      ? null
-                      : () => _setZoomScale(_currentScale + _zoomStep),
-                  tooltip: 'Zoom in',
-                  icon: const Icon(Icons.add),
-                ),
+                  Semantics(
+                    label: 'Reset zoom $zoomPercent%',
+                    button: true,
+                    child: TextButton(
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: ScanItTokens.spaceSm,
+                        ),
+                      ),
+                      onPressed: _resetZoom,
+                      child: Text(
+                        '$zoomPercent%',
+                        maxLines: 1,
+                        softWrap: false,
+                        style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
+                  ),
+                  Semantics(
+                    label: 'Zoom in',
+                    button: true,
+                    child: IconButton(
+                      visualDensity: VisualDensity.compact,
+                      onPressed: _currentScale >= _maxScale
+                          ? null
+                          : () => _setZoomScale(_currentScale + _zoomStep),
+                      tooltip: 'Zoom in',
+                      icon: const Icon(Icons.add),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),

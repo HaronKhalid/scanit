@@ -416,5 +416,86 @@ void main() {
         expect(docXml, contains('ImportedContract'));
       },
     );
+
+    testWidgets(
+      'Save invokes user-visible publicSaveHandler for PDF and DOCX and shows Downloads/ScanIt path on 360dp phone',
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 780);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final savedCalls =
+            <({String fileName, String mimeType, int bytesLength})>[];
+
+        await tester.pumpWidget(
+          buildHarness(
+            child: ExportSheet(
+              documentId: 'doc1',
+              fontLoader: () async => fonts,
+              useIsolate: false,
+              publicSaveHandler: (file, fileName, mimeType) async {
+                savedCalls.add((
+                  fileName: fileName,
+                  mimeType: mimeType,
+                  bytesLength: await file.length(),
+                ));
+                return 'Downloads/ScanIt/$fileName';
+              },
+            ),
+          ),
+        );
+
+        await _pumpIoUntil(
+          tester,
+          () => find.text('Export "Receipt 2026"').evaluate().isNotEmpty,
+        );
+        expect(tester.takeException(), isNull);
+
+        // Save PDF -> displays Downloads/ScanIt path.
+        await tester.tap(find.text('Save'));
+        await _pumpIoUntil(
+          tester,
+          () => find
+              .textContaining('Saved to Downloads/ScanIt/')
+              .evaluate()
+              .isNotEmpty,
+        );
+        expect(savedCalls, hasLength(1));
+        expect(savedCalls.first.fileName, endsWith('.pdf'));
+        expect(savedCalls.first.mimeType, 'application/pdf');
+        expect(savedCalls.first.bytesLength, greaterThan(0));
+        expect(
+          find.textContaining('Saved to Downloads/ScanIt/'),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+
+        // Switch to DOCX and Save -> displays Downloads/ScanIt/.docx path.
+        await tester.tap(find.text('Export Word (.docx)'));
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.tap(find.text('Save'));
+        await _pumpIoUntil(
+          tester,
+          () => find
+              .byWidgetPredicate(
+                (w) =>
+                    w is Text &&
+                    (w.data ?? '').contains('Saved to Downloads/ScanIt/') &&
+                    (w.data ?? '').endsWith('.docx'),
+              )
+              .evaluate()
+              .isNotEmpty,
+        );
+        expect(savedCalls, hasLength(2));
+        expect(savedCalls.last.fileName, endsWith('.docx'));
+        expect(
+          savedCalls.last.mimeType,
+          'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        );
+        expect(savedCalls.last.bytesLength, greaterThan(0));
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }
