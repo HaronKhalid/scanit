@@ -200,6 +200,7 @@ void main() {
   ) async {
     final captureCompleter = Completer<String>();
     final detector = EdgeDetector(
+      minConsecutiveDetectionsBeforeShow: 1,
       detectorOverride:
           (
             bytes, {

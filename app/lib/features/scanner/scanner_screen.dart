@@ -431,13 +431,15 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
 
     final isCapturingOrSaving = _cameraController.isCapturing || _isSaving;
     final preview = _cameraController.buildPreview();
-    return LayoutBuilder(
-      builder: (context, constraints) {
+    final previewAspectRatio = _cameraController.previewAspectRatio;
+
+    final previewCanvas = LayoutBuilder(
+      builder: (context, boxConstraints) {
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTapDown: (details) {
-            final w = constraints.maxWidth;
-            final h = constraints.maxHeight;
+            final w = boxConstraints.maxWidth;
+            final h = boxConstraints.maxHeight;
             if (w > 0 && h > 0) {
               _cameraController.setFocusPoint(
                 Offset(
@@ -471,25 +473,42 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
                     ),
                   ),
                 ),
-              Positioned(
-                top: ScanItTokens.spaceMd,
-                left: ScanItTokens.spaceLg,
-                right: ScanItTokens.spaceLg,
-                child: Center(
-                  child: _StatusConfidencePill(
-                    autoEdgeEnabled: _cameraController.autoEdgeEnabled,
-                    hasQuad: quad != null,
-                    isLocked: _cameraController.isEdgeLockStable,
-                    isCapturing: isCapturingOrSaving,
-                    activeTeal: activeTeal,
-                    l10n: l10n,
-                  ),
-                ),
-              ),
             ],
           ),
         );
       },
+    );
+
+    return ColoredBox(
+      color: Colors.black,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Center(
+            child: previewAspectRatio != null && previewAspectRatio > 0
+                ? AspectRatio(
+                    aspectRatio: previewAspectRatio,
+                    child: previewCanvas,
+                  )
+                : previewCanvas,
+          ),
+          Positioned(
+            top: ScanItTokens.spaceMd,
+            left: ScanItTokens.spaceLg,
+            right: ScanItTokens.spaceLg,
+            child: Center(
+              child: _StatusConfidencePill(
+                autoEdgeEnabled: _cameraController.autoEdgeEnabled,
+                hasQuad: quad != null,
+                isLocked: _cameraController.isEdgeLockStable,
+                isCapturing: isCapturingOrSaving,
+                activeTeal: activeTeal,
+                l10n: l10n,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

@@ -1,7 +1,7 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:camera/camera.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:permission_handler/permission_handler.dart';
 
@@ -27,12 +27,17 @@ class CameraFrameData {
     required this.height,
     required this.lumaBytes,
     required this.rowStride,
+    this.rotationQuarterTurns = 0,
   });
 
   final int width;
   final int height;
   final Uint8List lumaBytes;
   final int rowStride;
+
+  /// Clockwise 90-degree quarter-turns required to rotate raw sensor frame
+  /// coordinates into upright display coordinates.
+  final int rotationQuarterTurns;
 }
 
 /// Active camera hardware session abstraction (fakeable for tests).
@@ -69,8 +74,23 @@ class _CameraXBackendSession implements CameraBackendSession {
   @override
   bool get isInitialized => _controller.value.isInitialized;
 
+  double? get displayAspectRatio {
+    final size = _controller.value.previewSize;
+    if (size == null || size.width <= 0 || size.height <= 0) return null;
+    final orientation =
+        _controller.value.recordingOrientation ??
+        _controller.value.previewPauseOrientation ??
+        _controller.value.lockedCaptureOrientation ??
+        _controller.value.deviceOrientation;
+    final isLandscape =
+        orientation == DeviceOrientation.landscapeLeft ||
+        orientation == DeviceOrientation.landscapeRight;
+    final rawRatio = size.width / size.height;
+    return isLandscape ? rawRatio : (1.0 / rawRatio);
+  }
+
   @override
-  Widget buildPreview() => _controller.buildPreview();
+  Widget buildPreview() => CameraPreview(_controller);
 
   @override
   Future<void> setFlashMode(FlashMode mode) => _controller.setFlashMode(mode);
@@ -96,12 +116,22 @@ class _CameraXBackendSession implements CameraBackendSession {
         return;
       }
       final yPlane = image.planes.first;
+      final orientation =
+          _controller.value.lockedCaptureOrientation ??
+          _controller.value.deviceOrientation;
+      final quarterTurns =
+          CameraLifecycleController.computeSensorToDisplayQuarterTurns(
+            sensorOrientationDegrees: _controller.description.sensorOrientation,
+            deviceOrientation: orientation,
+            lensDirection: _controller.description.lensDirection,
+          );
       onFrame(
         CameraFrameData(
           width: image.width,
           height: image.height,
           lumaBytes: Uint8List.fromList(yPlane.bytes),
           rowStride: yPlane.bytesPerRow,
+          rotationQuarterTurns: quarterTurns,
         ),
       );
     });
@@ -210,6 +240,37 @@ class CameraLifecycleController extends ChangeNotifier
   bool get isEdgeLockStable => _edgeDetector.isStableLock;
   Size? get previewSize => _session?.previewSize;
   int get droppedFrameCount => _droppedFrameCount;
+
+  /// Upright display aspect ratio (`width / height`) matching `CameraPreview`.
+  double? get previewAspectRatio {
+    final session = _session;
+    if (session is _CameraXBackendSession) {
+      return session.displayAspectRatio;
+    }
+    final size = session?.previewSize;
+    if (size == null || size.width <= 0 || size.height <= 0) return null;
+    final rawRatio = size.width / size.height;
+    return size.width > size.height ? (1.0 / rawRatio) : rawRatio;
+  }
+
+  /// Computes clockwise 90° quarter-turns needed to transform raw Android
+  /// CameraX sensor frames into upright display coordinates.
+  static int computeSensorToDisplayQuarterTurns({
+    required int sensorOrientationDegrees,
+    required DeviceOrientation deviceOrientation,
+    CameraLensDirection lensDirection = CameraLensDirection.back,
+  }) {
+    final deviceDegrees = switch (deviceOrientation) {
+      DeviceOrientation.portraitUp => 0,
+      DeviceOrientation.landscapeLeft => 90,
+      DeviceOrientation.portraitDown => 180,
+      DeviceOrientation.landscapeRight => 270,
+    };
+    final degrees = lensDirection == CameraLensDirection.front
+        ? (sensorOrientationDegrees + deviceDegrees) % 360
+        : (sensorOrientationDegrees - deviceDegrees + 360) % 360;
+    return ((degrees % 360) ~/ 90) % 4;
+  }
 
   Widget? buildPreview() => _session?.buildPreview();
 
@@ -346,6 +407,7 @@ class CameraLifecycleController extends ChangeNotifier
         width: frame.width,
         height: frame.height,
         rowStride: frame.rowStride,
+        rotationQuarterTurns: frame.rotationQuarterTurns,
       );
     } finally {
       _isDetecting = false;

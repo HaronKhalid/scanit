@@ -1,8 +1,8 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scanit/core/models/enhancement_params.dart';
 import 'package:scanit/features/enhancement/image_pipeline.dart';
@@ -326,6 +326,14 @@ void main() {
       controller.onFrameForTest(frame);
       await Future<void>.delayed(Duration.zero);
       expect(detectCalls, 1);
+      // First frame stays null due to appearance hysteresis; second consistent
+      // frame surfaces the quad.
+      expect(controller.detectedQuad, isNull);
+
+      now = now.add(const Duration(milliseconds: 300));
+      controller.onFrameForTest(frame);
+      await Future<void>.delayed(Duration.zero);
+      expect(detectCalls, 2);
       expect(controller.detectedQuad, initialQuad);
 
       final captureFuture = controller.capturePhoto();
@@ -335,12 +343,113 @@ void main() {
       // Frame arriving during capture must be dropped immediately.
       now = now.add(const Duration(milliseconds: 400));
       controller.onFrameForTest(frame);
-      expect(detectCalls, 1);
+      expect(detectCalls, 2);
       expect(controller.droppedFrameCount, 1);
 
       captureCompleter.complete('/tmp/snap.jpg');
       expect(await captureFuture, '/tmp/snap.jpg');
       expect(controller.isCapturing, isFalse);
+
+      controller.dispose();
+    });
+
+    test('rotates raw Android sensor QuadPoints to upright display coordinates via rotationQuarterTurns', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+
+      expect(
+        CameraLifecycleController.computeSensorToDisplayQuarterTurns(
+          sensorOrientationDegrees: 90,
+          deviceOrientation: DeviceOrientation.portraitUp,
+          lensDirection: CameraLensDirection.back,
+        ),
+        1,
+      );
+      expect(
+        CameraLifecycleController.computeSensorToDisplayQuarterTurns(
+          sensorOrientationDegrees: 90,
+          deviceOrientation: DeviceOrientation.landscapeLeft,
+          lensDirection: CameraLensDirection.back,
+        ),
+        0,
+      );
+      expect(
+        CameraLifecycleController.computeSensorToDisplayQuarterTurns(
+          sensorOrientationDegrees: 90,
+          deviceOrientation: DeviceOrientation.portraitDown,
+          lensDirection: CameraLensDirection.back,
+        ),
+        3,
+      );
+      expect(
+        CameraLifecycleController.computeSensorToDisplayQuarterTurns(
+          sensorOrientationDegrees: 90,
+          deviceOrientation: DeviceOrientation.landscapeRight,
+          lensDirection: CameraLensDirection.back,
+        ),
+        2,
+      );
+
+      // Raw landscape sensor quad: topLeft=(0.10, 0.10), topRight=(0.60, 0.10),
+      // bottomRight=(0.60, 0.50), bottomLeft=(0.10, 0.50).
+      // Rotating 90 deg clockwise (1 quarter-turn for portrait rear sensor) maps:
+      //   newTopLeft     = rot90(bottomLeft)  = (1 - 0.50, 0.10) = (0.50, 0.10)
+      //   newTopRight    = rot90(topLeft)     = (1 - 0.10, 0.10) = (0.90, 0.10)
+      //   newBottomRight = rot90(topRight)    = (1 - 0.10, 0.60) = (0.90, 0.60)
+      //   newBottomLeft  = rot90(bottomRight) = (1 - 0.50, 0.60) = (0.50, 0.60)
+      const sensorQuad = QuadPoints(
+        topLeft: NormPoint(0.10, 0.10),
+        topRight: NormPoint(0.60, 0.10),
+        bottomRight: NormPoint(0.60, 0.50),
+        bottomLeft: NormPoint(0.10, 0.50),
+      );
+
+      var now = DateTime(2026, 12, 8, 10, 0, 0);
+      final detector = EdgeDetector(
+        detectorOverride: (
+          bytes, {
+          int? width,
+          int? height,
+          int? rowStride,
+          ImageBufferFormat format = ImageBufferFormat.encoded,
+        }) async => sensorQuad,
+      );
+      final controller = CameraLifecycleController(
+        backend: FakeCameraBackend(),
+        edgeDetector: detector,
+        clock: () => now,
+      );
+      await controller.initialize();
+
+      final frame = CameraFrameData(
+        width: 64,
+        height: 48,
+        lumaBytes: Uint8List(64 * 48),
+        rowStride: 64,
+        rotationQuarterTurns:
+            CameraLifecycleController.computeSensorToDisplayQuarterTurns(
+              sensorOrientationDegrees: 90,
+              deviceOrientation: DeviceOrientation.portraitUp,
+            ),
+      );
+
+      controller.onFrameForTest(frame);
+      await Future<void>.delayed(Duration.zero);
+      expect(controller.detectedQuad, isNull);
+
+      now = now.add(const Duration(milliseconds: 300));
+      controller.onFrameForTest(frame);
+      await Future<void>.delayed(Duration.zero);
+
+      final rotated = controller.detectedQuad;
+      expect(rotated, isNotNull);
+      expect(rotated!.topLeft.x, closeTo(0.50, 1e-6));
+      expect(rotated.topLeft.y, closeTo(0.10, 1e-6));
+      expect(rotated.topRight.x, closeTo(0.90, 1e-6));
+      expect(rotated.topRight.y, closeTo(0.10, 1e-6));
+      expect(rotated.bottomRight.x, closeTo(0.90, 1e-6));
+      expect(rotated.bottomRight.y, closeTo(0.60, 1e-6));
+      expect(rotated.bottomLeft.x, closeTo(0.50, 1e-6));
+      expect(rotated.bottomLeft.y, closeTo(0.60, 1e-6));
 
       controller.dispose();
     });
