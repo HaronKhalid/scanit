@@ -1,7 +1,7 @@
 # ScanIt Verification & Test Report (`TEST_REPORT.md`)
 
-**Verification Date:** 2026-12-07  
-**Application Version:** `1.0.0+1`  
+**Verification Date:** 2026-12-08  
+**Application Version:** `1.0.2`  
 **Toolchain:** Flutter `3.47.9` (stable) · Dart `3.13.7` · Windows 11 host (`flutter-tester` + `sqflite_common_ffi`)
 
 ---
@@ -11,12 +11,12 @@
 | Verification Gate | Command / Scope | Result | Key Metrics |
 |---|---|---|---|
 | **Runtime Dependency Tree** | `flutter pub deps --no-dev` | **PASS** | `0` occurrences of `jni`, `jni_flutter`, or `native_toolchain_c` |
-| **Code Formatting** | `dart format --output=none --set-exit-if-changed lib test integration_test` | **PASS** | `75` files checked, `0` changed (`1.05 s`) |
-| **Static Analysis** | `flutter analyze --fatal-infos` | **PASS** | `0` errors, `0` warnings, `0` infos (`14.9 s`) |
-| **Unit & Widget Suite** | `flutter test --no-pub -j 1 --coverage -r expanded` | **PASS** | `113` passed, `0` failed, `0` skipped (`3m51s`) |
-| **Code Coverage** | `app/coverage/lcov.info` | **RECORDED** | `7,910 / 10,408` lines (`76.00%`) across `49` source files |
-| **Integration & Benchmarks** | `flutter test --no-pub -d flutter-tester integration_test/app_e2e_test.dart -r expanded` | **PASS** | `6` passed, `0` failed, `0` skipped (`1m5s`) |
-| **Offline Privacy Audit** | `tests/scripts/check_privacy_audit.ps1` | **PASS** | Clean static scan across `66` files; `allowBackup="false"` verified |
+| **Code Formatting** | `dart format --output=none --set-exit-if-changed lib test integration_test` | **PASS** | `76` files checked, `0` changed (`2.21 s`) |
+| **Static Analysis** | `flutter analyze --no-pub --fatal-infos` | **PASS** | `0` errors, `0` warnings, `0` infos (`15.2 s`) |
+| **Unit & Widget Suite** | `flutter test --no-pub -j 1 -r compact` | **PASS** | `122` passed, `0` failed, `0` skipped (`6m03s`) |
+| **Code Coverage** | `app/coverage/lcov.info` | **RECORDED** | `7,910 / 10,408` lines (`76.00%`) across `49` source files (baseline) |
+| **Integration & Benchmarks** | `flutter test --no-pub -d flutter-tester integration_test/app_e2e_test.dart -r expanded` | **PASS** | `6` passed, `0` failed, `0` skipped (`51 s`) |
+| **Offline Privacy Audit** | `tests/scripts/check_privacy_audit.ps1` | **PASS** | Clean static scan across `67` files; `allowBackup="false"` verified |
 | **Android Release APK Build** | Local host SDK check (`C:\Android\sdk\ndk\28.2.13676358`) | **BLOCKED (Host)** | Missing NDK `28.2.13676358` / `dl.google.com` network stall; CI configured in `.github/workflows/ci.yml` |
 | **Android Device Benchmarks** | Attached `adb` device/emulator runtime checks | **NOT RUN** | No attached Android device/emulator in local environment |
 
@@ -31,18 +31,18 @@ Executed `flutter pub deps --no-dev` in `app/` (Dart `3.13.7`, Flutter `3.47.9`)
 - Confirmed `0` occurrences of `jni`, `jni_flutter`, or `native_toolchain_c` in the runtime dependency graph.
 
 ### 2.2 Formatting & Lints
-- `dart format --output=none --set-exit-if-changed lib test integration_test`: **PASS** — `Formatted 75 files (0 changed) in 1.05 seconds.`
-- `flutter analyze --fatal-infos`: **PASS** — `No issues found! (ran in 14.9s)`
+- `dart format --output=none --set-exit-if-changed lib test integration_test`: **PASS** — `Formatted 76 files (0 changed) in 2.21 seconds.`
+- `flutter analyze --no-pub --fatal-infos`: **PASS** — `No issues found! (ran in 15.2s)`
 
 ---
 
-## 3. Unit & Widget Test Suite (`113 / 113` Passed)
+## 3. Unit & Widget Test Suite (`122 / 122` Passed)
 
-Executed `flutter test --no-pub -j 1 --coverage -r expanded` in `app/`:
-- **Passed:** `113`
+Executed `flutter test --no-pub -j 1 -r compact` in `app/`:
+- **Passed:** `122`
 - **Failed:** `0`
 - **Skipped:** `0`
-- **Total Duration:** `3m51s`
+- **Total Duration:** `6m03s`
 
 ### 3.1 Suite Coverage Breakdown by Test File
 
@@ -52,7 +52,8 @@ Executed `flutter test --no-pub -j 1 --coverage -r expanded` in `app/`:
 | `test/core/lru_memory_cache_test.dart` | Bounded `LruMemoryCache` byte/entry eviction, oversized item rejection, `PerfTracer` sync/async timing |
 | `test/core/storage_test.dart` | `VaultStorage` atomic writes, path-traversal prevention, temp-cache cleanup, `DatabaseHelper` & `LibraryRepository` CRUD/transactions, `SettingsRepository` persistence |
 | `test/core/theme_and_l10n_test.dart` | `ScanItTokens` light/dark theme parity, English LTR & Urdu RTL localization, `AdaptiveScaffold` phone/tablet switching |
-| `test/features/scanner/camera_lifecycle_controller_test.dart` | Lazy camera initialization, permission denial handling, `FlashMode.off`, immediate disposal on lifecycle pause/background, 90 s inactivity watchdog, `<= 4 fps` `lumaY8` backpressure |
+| `test/features/scanner/camera_lifecycle_controller_test.dart` | Lazy camera initialization, permission denial handling, `FlashMode.off`, immediate disposal on lifecycle pause/background, 90 s inactivity watchdog, `<= 4 fps` `lumaY8` backpressure, sensor-to-display quarter-turn quad mapping |
+| `test/features/scanner/edge_detector_test.dart` | False-positive rejection (flat, gradient, textured desk, clutter), consecutive-frame hysteresis, light/lined/skewed page corner accuracy |
 | `test/features/scanner/document_importer_test.dart` | Batch scan persistence, gallery import, SAF file import, `importedPdf` lazy page-0 thumbnail invariant, page append |
 | `test/features/scanner/scanner_screen_test.dart` | Scanner screen controls, multi-page capture flow, 90 s idle pause overlay |
 | `test/features/enhancement/image_pipeline_test.dart` | Isolate `detectDocumentQuad` (`encoded`, `lumaY8` with stride, `rgba8888`, blank rejection), `processPageInIsolate` perspective warp, deskew, shadow removal, all 5 filter presets |
@@ -103,7 +104,7 @@ Executed `flutter test --no-pub -d flutter-tester integration_test/app_e2e_test.
 - **Passed:** `6`
 - **Failed:** `0`
 - **Skipped:** `0`
-- **Duration:** `1m5s`
+- **Duration:** `51 s`
 
 ### 4.1 Functional E2E Scenarios Verified
 1. Non-blocking cold-start first frame within `< 2000 ms` budget.
@@ -117,12 +118,12 @@ Executed `flutter test --no-pub -d flutter-tester integration_test/app_e2e_test.
 
 | Benchmark Identifier | Workload / Fixture | Measured Value | Target / Reference | Status |
 |---|---|---|---|---|
-| `BENCHMARK_COLD_START_FIRST_FRAME_MS` | First frame pump (`ScanItApp`) | **`1420 ms`** | `< 2000 ms` | **PASS** |
-| `BENCHMARK_FRAME_BUILD_AVG_MS` | 20-frame navigation average (`flutter-tester`) | **`8.579 ms`** | `< 16.67 ms` (60 fps) | **PASS** |
-| `BENCHMARK_DETECT_QUAD_SKEWED_MS` | `detectDocumentQuad` (`sample_skewed_quad.png`, 800x1000) | **`379 ms`** | Host debug JIT baseline | **RECORDED** |
-| `BENCHMARK_PROCESS_ENGLISH_MAGIC_MS` | `processPageInIsolate` (`sample_english_doc.png`, 1240x1754, `magic`) | **`3271 ms`** | Background `Isolate` (non-blocking UI) | **RECORDED** |
-| `BENCHMARK_PROCESS_URDU_BW_MS` | `processPageInIsolate` (`sample_urdu_doc.png`, 1240x1754, `bw`) | **`1534 ms`** | Background `Isolate` (non-blocking UI) | **RECORDED** |
-| `BENCHMARK_PROCESS_SKEWED_WARP_COLOR_MS` | `processPageInIsolate` (`sample_skewed_quad.png`, warp + `color`) | **`629 ms`** | Background `Isolate` (non-blocking UI) | **RECORDED** |
+| `BENCHMARK_COLD_START_FIRST_FRAME_MS` | First frame pump (`ScanItApp`) | **`854 ms`** | `< 2000 ms` | **PASS** |
+| `BENCHMARK_FRAME_BUILD_AVG_MS` | 20-frame navigation average (`flutter-tester`) | **`5.708 ms`** | `< 16.67 ms` (60 fps) | **PASS** |
+| `BENCHMARK_DETECT_QUAD_SKEWED_MS` | `detectDocumentQuad` (`sample_skewed_quad.png`, 800x1000) | **`265 ms`** | Host debug JIT baseline | **RECORDED** |
+| `BENCHMARK_PROCESS_ENGLISH_MAGIC_MS` | `processPageInIsolate` (`sample_english_doc.png`, 1240x1754, `magic`) | **`1931 ms`** | Background `Isolate` (non-blocking UI) | **RECORDED** |
+| `BENCHMARK_PROCESS_URDU_BW_MS` | `processPageInIsolate` (`sample_urdu_doc.png`, 1240x1754, `bw`) | **`971 ms`** | Background `Isolate` (non-blocking UI) | **RECORDED** |
+| `BENCHMARK_PROCESS_SKEWED_WARP_COLOR_MS` | `processPageInIsolate` (`sample_skewed_quad.png`, warp + `color`) | **`1175 ms`** | Background `Isolate` (non-blocking UI) | **RECORDED** |
 
 ---
 
@@ -130,7 +131,7 @@ Executed `flutter test --no-pub -d flutter-tester integration_test/app_e2e_test.
 
 Executed `powershell -ExecutionPolicy Bypass -File tests/scripts/check_privacy_audit.ps1` from repo root:
 - **Dependency Check (`[1/3]`):** `PASS` — Zero `jni`, `jni_flutter`, or `native_toolchain_c` packages in `flutter pub deps --no-dev`.
-- **Static Code & Manifest Scan (`[2/3]`):** `PASS` — Clean static scan across `66` `.dart`, `.kt`, `.java`, `.xml`, `.gradle`, and `.kts` files in `app/lib/` and `app/android/`:
+- **Static Code & Manifest Scan (`[2/3]`):** `PASS` — Clean static scan across `67` `.dart`, `.kt`, `.java`, `.xml`, `.gradle`, and `.kts` files in `app/lib/` and `app/android/`:
   - Zero references to `HttpClient`, `package:http`, `package:dio`, `Socket`/`WebSocket`, AdMob, Firebase, analytics, wake locks (`wakelock`, `PowerManager.WakeLock`, `FLAG_KEEP_SCREEN_ON`), or Google Play Services / ML Kit.
   - `app/android/app/src/main/AndroidManifest.xml` declares only `CAMERA` and legacy `READ_EXTERNAL_STORAGE` (`maxSdkVersion="32"`), with `android:allowBackup="false"`.
 - **Release Manifest Strip Configuration:** `app/android/app/src/release/AndroidManifest.xml` explicitly removes `INTERNET`, `ACCESS_NETWORK_STATE`, `RECORD_AUDIO`, `WAKE_LOCK`, and `WRITE_EXTERNAL_STORAGE` via `tools:node="remove"`.

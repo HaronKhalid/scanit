@@ -48,8 +48,8 @@ class ProcessedImageResult {
 /// Supports compressed [ImageBufferFormat.encoded] bytes, raw
 /// [ImageBufferFormat.rgba8888] buffers, and Android CameraX
 /// [ImageBufferFormat.lumaY8] Y-plane buffers with optional [rowStride].
-/// Returns `null` if no valid quadrilateral covering at least 12% of the frame
-/// with interior angles in `[35°, 145°]` is detected.
+/// Returns `null` if no valid quadrilateral covering 8%–94% of the frame
+/// with interior angles in `[35°, 145°]` and verified 4-edge contrast is detected.
 Future<QuadPoints?> detectDocumentQuad(
   Uint8List bytes, {
   int? width,
@@ -97,7 +97,8 @@ Future<ProcessedImageResult> processPageInIsolate(
 // ============================================================================
 
 const int _detectMaxDim = 360;
-const double _minQuadAreaRatio = 0.12;
+const double _minQuadAreaRatio = 0.08;
+const double _maxQuadAreaRatio = 0.94;
 const double _minAngleDeg = 35.0;
 const double _maxAngleDeg = 145.0;
 
@@ -107,6 +108,13 @@ class _LumaPlane {
   final Uint8List data;
   final int width;
   final int height;
+}
+
+class _QuadCandidate {
+  const _QuadCandidate(this.quad, this.score);
+
+  final QuadPoints quad;
+  final double score;
 }
 
 QuadPoints? _detectDocumentQuadSync(
@@ -139,19 +147,52 @@ QuadPoints? _detectDocumentQuadSync(
   // 2. Sobel gradient magnitude.
   final grad = _sobelMagnitude(blurred, w, h);
 
-  // 3. Adaptive gradient thresholding + 3x3 dilation to close micro corner gaps.
+  // 3. Robust percentile-based gradient thresholding + multi-scale edge linking.
   final edgeMask = _thresholdEdges(grad, w, h);
-  final dilated = _dilate3x3(edgeMask, w, h);
+  final tightEdges = _dilate3x3(edgeMask, w, h);
+  final linkedEdges = _erode3x3(_dilate5x5(edgeMask, w, h), w, h);
 
-  // 4. Connected components -> convex hull -> 4-vertex quad fit.
-  final quadFromEdges = _findBestQuadFromMask(dilated, w, h);
-  if (quadFromEdges != null) {
-    return quadFromEdges;
+  // 4. Connected components -> convex hull -> 4-vertex quad fit + 4-edge verification.
+  final bestTight = _findBestQuadFromMask(
+    tightEdges,
+    w,
+    h,
+    grad: grad,
+    blurred: blurred,
+    strictForeground: false,
+  );
+  final bestLinked = _findBestQuadFromMask(
+    linkedEdges,
+    w,
+    h,
+    grad: grad,
+    blurred: blurred,
+    strictForeground: false,
+  );
+
+  if (bestTight != null && bestLinked != null) {
+    return bestTight.score >= bestLinked.score
+        ? bestTight.quad
+        : bestLinked.quad;
   }
+  if (bestTight != null) return bestTight.quad;
+  if (bestLinked != null) return bestLinked.quad;
 
-  // 5. Fallback: Otsu bright foreground segmentation for low-gradient pages.
-  final fgMask = _otsuForegroundMask(blurred, w, h);
-  return _findBestQuadFromMask(fgMask, w, h);
+  // 5. Fallback: Otsu bright foreground segmentation with 5x5 closing and
+  // strict 4-edge gradient + interior-vs-exterior contrast verification.
+  final fgMask = _erode5x5(
+    _dilate5x5(_otsuForegroundMask(blurred, w, h), w, h),
+    w,
+    h,
+  );
+  return _findBestQuadFromMask(
+    fgMask,
+    w,
+    h,
+    grad: grad,
+    blurred: blurred,
+    strictForeground: true,
+  )?.quad;
 }
 
 _LumaPlane? _extractDownscaledLuma(
@@ -307,24 +348,41 @@ Uint16List _sobelMagnitude(Uint8List src, int w, int h) {
 
 Uint8List _thresholdEdges(Uint16List mag, int w, int h) {
   final n = w * h;
-  var sum = 0.0;
-  var sumSq = 0.0;
+  const maxBin = 1020;
+  final hist = Int32List(maxBin + 1);
   var maxVal = 0;
   for (var i = 0; i < n; i++) {
     final v = mag[i];
-    sum += v;
-    sumSq += v * v;
     if (v > maxVal) maxVal = v;
+    hist[v > maxBin ? maxBin : v]++;
   }
-  if (maxVal < 30) {
+  if (maxVal < 24) {
     return Uint8List(n);
   }
-  final mean = sum / n;
-  final variance = math.max(0.0, (sumSq / n) - mean * mean);
-  final std = math.sqrt(variance);
-  final globalThresh = math.max(36.0, mean + 1.15 * std);
 
-  // Also compute local 16x16 block mean via integral image for adaptive response.
+  // Percentile-based robust floor: immune to high-gradient internal text/lines.
+  final p50Target = (n * 0.50).floor();
+  final p75Target = (n * 0.75).floor();
+  var cum = 0;
+  var p50 = 0;
+  var p75 = 0;
+  var found50 = false;
+  for (var b = 0; b <= maxBin; b++) {
+    cum += hist[b];
+    if (!found50 && cum >= p50Target) {
+      p50 = b;
+      found50 = true;
+    }
+    if (cum >= p75Target) {
+      p75 = b;
+      break;
+    }
+  }
+
+  final iqr = math.max(0, p75 - p50);
+  final robustFloor = math.min(58.0, math.max(24.0, p75 + 1.8 * iqr));
+
+  // Local 17x17 block mean via integral image for adaptive clutter suppression.
   final integral = Int64List((w + 1) * (h + 1));
   for (var y = 0; y < h; y++) {
     var rowSum = 0;
@@ -338,7 +396,7 @@ Uint8List _thresholdEdges(Uint16List mag, int w, int h) {
   }
 
   final out = Uint8List(n);
-  const halfWin = 12;
+  const halfWin = 8;
   for (var y = 1; y < h - 1; y++) {
     final y0 = math.max(0, y - halfWin);
     final y1 = math.min(h - 1, y + halfWin);
@@ -352,7 +410,7 @@ Uint8List _thresholdEdges(Uint16List mag, int w, int h) {
           integral[(y1 + 1) * (w + 1) + x0] +
           integral[y0 * (w + 1) + x0];
       final localMean = blockSum / area;
-      final thresh = math.max(globalThresh * 0.75, localMean * 1.45);
+      final thresh = math.min(85.0, math.max(robustFloor, localMean * 1.25));
       if (mag[y * w + x] >= thresh) {
         out[y * w + x] = 1;
       }
@@ -362,21 +420,88 @@ Uint8List _thresholdEdges(Uint16List mag, int w, int h) {
 }
 
 Uint8List _dilate3x3(Uint8List src, int w, int h) {
-  final out = Uint8List(w * h);
-  for (var y = 1; y < h - 1; y++) {
+  return _dilateRadius(src, w, h, 1);
+}
+
+Uint8List _dilate5x5(Uint8List src, int w, int h) {
+  return _dilateRadius(src, w, h, 2);
+}
+
+Uint8List _erode3x3(Uint8List src, int w, int h) {
+  return _erodeRadius(src, w, h, 1);
+}
+
+Uint8List _erode5x5(Uint8List src, int w, int h) {
+  return _erodeRadius(src, w, h, 2);
+}
+
+Uint8List _dilateRadius(Uint8List src, int w, int h, int radius) {
+  // Separable horizontal then vertical max filter.
+  final tmp = Uint8List(w * h);
+  for (var y = 0; y < h; y++) {
     final row = y * w;
-    for (var x = 1; x < w - 1; x++) {
-      if (src[row + x] != 0 ||
-          src[row - w + x - 1] != 0 ||
-          src[row - w + x] != 0 ||
-          src[row - w + x + 1] != 0 ||
-          src[row + x - 1] != 0 ||
-          src[row + x + 1] != 0 ||
-          src[row + w + x - 1] != 0 ||
-          src[row + w + x] != 0 ||
-          src[row + w + x + 1] != 0) {
-        out[row + x] = 1;
+    for (var x = 0; x < w; x++) {
+      final x0 = math.max(0, x - radius);
+      final x1 = math.min(w - 1, x + radius);
+      var hit = 0;
+      for (var sx = x0; sx <= x1; sx++) {
+        if (src[row + sx] != 0) {
+          hit = 1;
+          break;
+        }
       }
+      tmp[row + x] = hit;
+    }
+  }
+  final out = Uint8List(w * h);
+  for (var y = 0; y < h; y++) {
+    final y0 = math.max(0, y - radius);
+    final y1 = math.min(h - 1, y + radius);
+    for (var x = 0; x < w; x++) {
+      var hit = 0;
+      for (var sy = y0; sy <= y1; sy++) {
+        if (tmp[sy * w + x] != 0) {
+          hit = 1;
+          break;
+        }
+      }
+      out[y * w + x] = hit;
+    }
+  }
+  return out;
+}
+
+Uint8List _erodeRadius(Uint8List src, int w, int h, int radius) {
+  // Separable horizontal then vertical min filter.
+  final tmp = Uint8List(w * h);
+  for (var y = 0; y < h; y++) {
+    final row = y * w;
+    for (var x = 0; x < w; x++) {
+      final x0 = math.max(0, x - radius);
+      final x1 = math.min(w - 1, x + radius);
+      var hit = 1;
+      for (var sx = x0; sx <= x1; sx++) {
+        if (src[row + sx] == 0) {
+          hit = 0;
+          break;
+        }
+      }
+      tmp[row + x] = hit;
+    }
+  }
+  final out = Uint8List(w * h);
+  for (var y = 0; y < h; y++) {
+    final y0 = math.max(0, y - radius);
+    final y1 = math.min(h - 1, y + radius);
+    for (var x = 0; x < w; x++) {
+      var hit = 1;
+      for (var sy = y0; sy <= y1; sy++) {
+        if (tmp[sy * w + x] == 0) {
+          hit = 0;
+          break;
+        }
+      }
+      out[y * w + x] = hit;
     }
   }
   return out;
@@ -432,11 +557,24 @@ class _Pt {
   final double y;
 }
 
-QuadPoints? _findBestQuadFromMask(Uint8List mask, int w, int h) {
+class _ComponentCandidate {
+  const _ComponentCandidate(this.boundary, this.bboxAreaRatio);
+  final List<_Pt> boundary;
+  final double bboxAreaRatio;
+}
+
+_QuadCandidate? _findBestQuadFromMask(
+  Uint8List mask,
+  int w,
+  int h, {
+  required Uint16List grad,
+  required Uint8List blurred,
+  required bool strictForeground,
+}) {
   final n = w * h;
   final visited = Uint8List(n);
   final queue = Int32List(n);
-  final components = <List<_Pt>>[];
+  final components = <_ComponentCandidate>[];
 
   for (var i = 0; i < n; i++) {
     if (mask[i] == 0 || visited[i] != 0) continue;
@@ -485,21 +623,20 @@ QuadPoints? _findBestQuadFromMask(Uint8List mask, int w, int h) {
 
     final bboxAreaRatio = ((maxX - minX + 1) * (maxY - minY + 1)) / n;
     if (bboxAreaRatio >= _minQuadAreaRatio && boundary.length >= 16) {
-      components.add(boundary);
+      components.add(_ComponentCandidate(boundary, bboxAreaRatio));
     }
   }
 
   if (components.isEmpty) return null;
 
-  // Sort candidate components descending by bounding-hull size proxy.
-  components.sort((a, b) => b.length.compareTo(a.length));
+  // Sort candidate components descending by bounding-box area so clean outer
+  // page borders outrank dense internal text blocks.
+  components.sort((a, b) => b.bboxAreaRatio.compareTo(a.bboxAreaRatio));
 
-  QuadPoints? bestQuad;
-  var bestScore = -1.0;
-
-  final limit = math.min(5, components.length);
+  _QuadCandidate? best;
+  final limit = math.min(15, components.length);
   for (var c = 0; c < limit; c++) {
-    final hull = _convexHull(components[c]);
+    final hull = _convexHull(components[c].boundary);
     if (hull.length < 4) continue;
 
     final quad = _fitFourVertexQuad(hull);
@@ -518,24 +655,294 @@ QuadPoints? _findBestQuadFromMask(Uint8List mask, int w, int h) {
     final ordered = _orderQuadCorners(normPts);
     if (ordered == null) continue;
 
-    final area = _polygonArea(ordered);
-    if (area < _minQuadAreaRatio || area > 0.995) continue;
+    final score = _verifyAndScoreQuad(
+      ordered,
+      w: w,
+      h: h,
+      grad: grad,
+      blurred: blurred,
+      strictForeground: strictForeground,
+    );
+    if (score == null) continue;
 
-    if (!_hasValidInteriorAngles(ordered)) continue;
-
-    // Prefer largest valid quadrilateral area.
-    if (area > bestScore) {
-      bestScore = area;
-      bestQuad = QuadPoints(
-        topLeft: NormPoint(ordered[0].x, ordered[0].y),
-        topRight: NormPoint(ordered[1].x, ordered[1].y),
-        bottomRight: NormPoint(ordered[2].x, ordered[2].y),
-        bottomLeft: NormPoint(ordered[3].x, ordered[3].y),
+    if (best == null || score > best.score) {
+      best = _QuadCandidate(
+        QuadPoints(
+          topLeft: NormPoint(ordered[0].x, ordered[0].y),
+          topRight: NormPoint(ordered[1].x, ordered[1].y),
+          bottomRight: NormPoint(ordered[2].x, ordered[2].y),
+          bottomLeft: NormPoint(ordered[3].x, ordered[3].y),
+        ),
+        score,
       );
     }
   }
 
-  return bestQuad;
+  return best;
+}
+
+double? _verifyAndScoreQuad(
+  List<_Pt> ordered, {
+  required int w,
+  required int h,
+  required Uint16List grad,
+  required Uint8List blurred,
+  required bool strictForeground,
+}) {
+  final area = _polygonArea(ordered);
+  if (area < _minQuadAreaRatio || area > _maxQuadAreaRatio) {
+    return null;
+  }
+
+  if (!_isStrictlyConvex(ordered) || !_hasValidInteriorAngles(ordered)) {
+    return null;
+  }
+
+  // Check bounding box fill, edge lengths, opposite-edge balance, and rectangularity.
+  var minX = 1.0;
+  var maxX = 0.0;
+  var minY = 1.0;
+  var maxY = 0.0;
+  for (final p in ordered) {
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.y > maxY) maxY = p.y;
+  }
+  final bboxArea = (maxX - minX) * (maxY - minY);
+  if (bboxArea <= 1e-6 || (area / bboxArea) < 0.40) {
+    return null;
+  }
+
+  final normEdgeLens = List<double>.filled(4, 0.0);
+  final pxEdgeLens = List<double>.filled(4, 0.0);
+  final minPxSide = 0.14 * math.min(w, h);
+  for (var i = 0; i < 4; i++) {
+    final a = ordered[i];
+    final b = ordered[(i + 1) % 4];
+    final dx = b.x - a.x;
+    final dy = b.y - a.y;
+    normEdgeLens[i] = _hypot(dx, dy);
+    pxEdgeLens[i] = _hypot(dx * (w - 1), dy * (h - 1));
+    if (pxEdgeLens[i] < minPxSide) return null;
+  }
+
+  final wMin = math.min(pxEdgeLens[0], pxEdgeLens[2]);
+  final wMax = math.max(pxEdgeLens[0], pxEdgeLens[2]);
+  final hMin = math.min(pxEdgeLens[1], pxEdgeLens[3]);
+  final hMax = math.max(pxEdgeLens[1], pxEdgeLens[3]);
+  if (wMin <= 1e-3 || hMin <= 1e-3) return null;
+  if (wMax / wMin > 2.8 || hMax / hMin > 2.8) return null;
+
+  final avgW = (pxEdgeLens[0] + pxEdgeLens[2]) * 0.5;
+  final avgH = (pxEdgeLens[1] + pxEdgeLens[3]) * 0.5;
+  final aspect = math.max(avgW, avgH) / math.min(avgW, avgH);
+  if (aspect > 4.5) return null;
+
+  final expectedRectArea =
+      ((normEdgeLens[0] + normEdgeLens[2]) * 0.5) *
+      ((normEdgeLens[1] + normEdgeLens[3]) * 0.5);
+  if (expectedRectArea <= 1e-6) return null;
+  final rectangularity = (area / expectedRectArea).clamp(0.0, 1.0);
+  if (rectangularity < 0.58) return null;
+
+  // Verify 4-edge gradient support and normal luminance boundary contrast.
+  const samplesPerEdge = 20;
+  final gradSampleThresh = strictForeground ? 26 : 22;
+  final contrastSampleThresh = strictForeground ? 18.0 : 14.0;
+  final minEdgeGradSupport = strictForeground ? 0.45 : 0.35;
+  final minEdgeContrastSupport = strictForeground ? 0.50 : 0.35;
+  final minAvgGradSupport = strictForeground ? 0.60 : 0.50;
+  final minAvgContrastSupport = strictForeground ? 0.60 : 0.50;
+  final minPolarityEdgeContrast = strictForeground ? 16.0 : 8.0;
+
+  var totalGradSupport = 0.0;
+  var totalContrastSupport = 0.0;
+  var allPositivePolarity = true;
+  var allNegativePolarity = true;
+  final exteriorLumas = <int>[];
+
+  for (var e = 0; e < 4; e++) {
+    final a = ordered[e];
+    final b = ordered[(e + 1) % 4];
+    final ax = a.x * (w - 1);
+    final ay = a.y * (h - 1);
+    final bx = b.x * (w - 1);
+    final by = b.y * (h - 1);
+    final dx = bx - ax;
+    final dy = by - ay;
+    final len = _hypot(dx, dy);
+    if (len < 4.0) return null;
+
+    // Clockwise winding in y-down image coords -> outward normal is (dy, -dx) / len.
+    final nx = dy / len;
+    final ny = -dx / len;
+
+    var gradHits = 0;
+    var contrastHits = 0;
+    var validContrastSamples = 0;
+    var signedContrastSum = 0.0;
+
+    for (var s = 0; s < samplesPerEdge; s++) {
+      final t = 0.08 + (0.84 * s) / (samplesPerEdge - 1);
+      final px = ax + dx * t;
+      final py = ay + dy * t;
+
+      // Reject edges running directly along the outer image frame border.
+      final outProbeX = px + nx * 3.0;
+      final outProbeY = py + ny * 3.0;
+      final outInsideImage =
+          outProbeX >= 0.5 &&
+          outProbeX <= w - 1.5 &&
+          outProbeY >= 0.5 &&
+          outProbeY <= h - 1.5;
+      if (!outInsideImage) {
+        continue;
+      }
+
+      var localMaxGrad = 0;
+      for (var k = -2; k <= 2; k++) {
+        final gx = (px + nx * k).round();
+        final gy = (py + ny * k).round();
+        if (gx >= 1 && gx < w - 1 && gy >= 1 && gy < h - 1) {
+          final g = grad[gy * w + gx];
+          if (g > localMaxGrad) localMaxGrad = g;
+        }
+      }
+      if (localMaxGrad >= gradSampleThresh) {
+        gradHits++;
+      }
+
+      final inLum = _sampleBandLuma(blurred, w, h, px, py, -nx, -ny);
+      final outLum = _sampleBandLuma(blurred, w, h, px, py, nx, ny);
+      final diff = inLum - outLum;
+      validContrastSamples++;
+      signedContrastSum += diff;
+      if (diff.abs() >= contrastSampleThresh) {
+        contrastHits++;
+      }
+      exteriorLumas.add(outLum.round());
+    }
+
+    if (validContrastSamples < samplesPerEdge * 0.5) {
+      return null;
+    }
+
+    final edgeGradSupport = gradHits / samplesPerEdge;
+    final edgeContrastSupport = contrastHits / samplesPerEdge;
+    if (edgeGradSupport < minEdgeGradSupport ||
+        edgeContrastSupport < minEdgeContrastSupport) {
+      return null;
+    }
+
+    final avgSignedContrast = signedContrastSum / validContrastSamples;
+    if (avgSignedContrast < minPolarityEdgeContrast) {
+      allPositivePolarity = false;
+    }
+    if (avgSignedContrast > -minPolarityEdgeContrast) {
+      allNegativePolarity = false;
+    }
+
+    totalGradSupport += edgeGradSupport;
+    totalContrastSupport += edgeContrastSupport;
+  }
+
+  if (strictForeground && !allPositivePolarity) {
+    return null;
+  }
+  if (!allPositivePolarity && !allNegativePolarity) {
+    return null;
+  }
+
+  final meanGradSupport = totalGradSupport / 4.0;
+  final meanContrastSupport = totalContrastSupport / 4.0;
+  if (meanGradSupport < minAvgGradSupport ||
+      meanContrastSupport < minAvgContrastSupport) {
+    return null;
+  }
+
+  // Verify interior-vs-exterior border luminance contrast (rejects gradients,
+  // noise, and thin open lines).
+  if (exteriorLumas.isEmpty) return null;
+  final interiorLumas = _sampleQuadInteriorLumas(ordered, blurred, w, h);
+  if (interiorLumas.isEmpty) return null;
+
+  interiorLumas.sort();
+  exteriorLumas.sort();
+  // Use 75th percentile for bright interior (paper with dark text) or 25th for dark doc.
+  final extMedian = exteriorLumas[exteriorLumas.length ~/ 2].toDouble();
+  final intRep = allPositivePolarity
+      ? interiorLumas[(interiorLumas.length * 0.70).floor()].toDouble()
+      : interiorLumas[(interiorLumas.length * 0.30).floor()].toDouble();
+  final regionContrast = allPositivePolarity
+      ? (intRep - extMedian)
+      : (extMedian - intRep);
+  final minRegionContrast = strictForeground ? 24.0 : 16.0;
+  if (regionContrast < minRegionContrast) {
+    return null;
+  }
+
+  final edgeSupport = 0.5 * meanGradSupport + 0.5 * meanContrastSupport;
+  return edgeSupport * rectangularity * math.sqrt(area);
+}
+
+double _sampleBandLuma(
+  Uint8List luma,
+  int w,
+  int h,
+  double px,
+  double py,
+  double dirX,
+  double dirY,
+) {
+  var sum = 0.0;
+  var count = 0;
+  for (final d in const [4.0, 7.0]) {
+    final sx = (px + dirX * d).round().clamp(0, w - 1);
+    final sy = (py + dirY * d).round().clamp(0, h - 1);
+    sum += luma[sy * w + sx];
+    count++;
+  }
+  return sum / count;
+}
+
+List<int> _sampleQuadInteriorLumas(
+  List<_Pt> ordered,
+  Uint8List luma,
+  int w,
+  int h,
+) {
+  final out = <int>[];
+  final tl = ordered[0];
+  final tr = ordered[1];
+  final br = ordered[2];
+  final bl = ordered[3];
+  for (var vStep = 0; vStep < 5; vStep++) {
+    final v = 0.15 + 0.70 * (vStep / 4.0);
+    final lx = tl.x + (bl.x - tl.x) * v;
+    final ly = tl.y + (bl.y - tl.y) * v;
+    final rx = tr.x + (br.x - tr.x) * v;
+    final ry = tr.y + (br.y - tr.y) * v;
+    for (var uStep = 0; uStep < 5; uStep++) {
+      final u = 0.15 + 0.70 * (uStep / 4.0);
+      final x = ((lx + (rx - lx) * u) * (w - 1)).round().clamp(0, w - 1);
+      final y = ((ly + (ry - ly) * u) * (h - 1)).round().clamp(0, h - 1);
+      out.add(luma[y * w + x]);
+    }
+  }
+  return out;
+}
+
+bool _isStrictlyConvex(List<_Pt> pts) {
+  if (pts.length != 4) return false;
+  for (var i = 0; i < 4; i++) {
+    final a = pts[i];
+    final b = pts[(i + 1) % 4];
+    final c = pts[(i + 2) % 4];
+    final cross = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x);
+    if (cross <= 1e-6) return false;
+  }
+  return true;
 }
 
 List<_Pt> _convexHull(List<_Pt> pts) {
