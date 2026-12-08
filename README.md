@@ -178,8 +178,8 @@ flutter build appbundle --release
 
 ### Workflows
 
-- **CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)):** Runs on every `push` (`main`, `develop`, `feature/**`) and `pull_request` (`main`, `develop`). Runs formatting checks, `flutter analyze --fatal-infos`, `flutter test --coverage`, release split APK & AAB builds, `< 40 MB` artifact size checks, and offline release manifest permission verification.
-- **Release ([`.github/workflows/release.yml`](.github/workflows/release.yml)):** Triggers on `v*` version tags (e.g., `v1.0.0`). Runs lint and tests, configures ephemeral release signing from GitHub Secrets, verifies release signatures, `< 40 MB` size limits, and offline privacy manifest checks, generates `SHA256SUMS.txt`, and publishes a GitHub Release with split APKs and AAB attached.
+- **CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)):** Runs on every `push` (`main`, `develop`, `feature/**`) and `pull_request` (`main`, `develop`). Runs formatting checks, `flutter analyze --fatal-infos`, `flutter test --coverage`, release split APK & AAB builds, `< 40 MB` split APK (`< 150 MB` multi-ABI AAB) size checks, and offline release manifest permission verification.
+- **Release ([`.github/workflows/release.yml`](.github/workflows/release.yml)):** Triggers on `v*` version tags (e.g., `v1.0.2`). Runs lint and tests, configures ephemeral release signing from GitHub Secrets, verifies release signatures, `< 40 MB` split APK (`< 150 MB` multi-ABI AAB) size limits, and offline privacy manifest checks, generates `SHA256SUMS.txt`, and publishes a GitHub Release with split APKs and AAB attached.
 
 ### Required GitHub Secrets for Tag Releases
 
@@ -216,6 +216,17 @@ git push origin v1.0.0
 ---
 
 ## Changelog
+
+### `v1.0.2` — Scanner Edge Detection & Orientation Polish
+
+- **Tighter Edge Detection:** Reduced false-positive quad detections on flat, gradient, and cluttered backgrounds with consecutive-frame hysteresis stability.
+- **Camera Orientation Alignment:** Fixed sensor-to-display quarter-turn quad mapping so live edge overlays and cropped captures align accurately across device rotations.
+
+### `v1.0.1` — Stability, Layout & Public Downloads Export
+
+- **Live Camera Auto-Resume:** Fixed camera lifecycle resume behavior when returning to `/scanner` from background or idle pause.
+- **Narrow-Phone Editor Layout:** Improved responsive layout spacing and toolbar overflow handling on compact phone viewports.
+- **Title Persistence & Public Export:** Fixed document title persistence across edits and added `Downloads/ScanIt/` public export via Android MediaStore/SAF.
 
 ### `v1.0.0` — Initial Public Release
 
