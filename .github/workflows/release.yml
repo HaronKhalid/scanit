@@ -45,7 +45,7 @@ jobs:
         run: |
           set -euo pipefail
           deps_output="$(flutter pub deps --no-dev)"
-          if echo "$deps_output" | grep -Eq '^[^A-Za-z0-9_]*(jni|jni_flutter|native_toolchain_c)\b'; then
+          if grep -Eq '^[^A-Za-z0-9_]*(jni|jni_flutter|native_toolchain_c)\b' <<< "$deps_output"; then
             echo "::error::Forbidden JNI or native_toolchain_c dependency detected in runtime dependency tree."
             exit 1
           fi
@@ -173,19 +173,21 @@ jobs:
             "app/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk"; do
             cert_info="$("$apksigner_bin" verify --print-certs "$apk")"
             echo "$cert_info"
-            if echo "$cert_info" | grep -q "CN=Android Debug"; then
+            if grep -q "CN=Android Debug" <<< "$cert_info"; then
               echo "::error::$apk is signed with AndroidDebugKey instead of the release keystore."
               exit 1
             fi
           done
 
-          aab_verify="$({ jarsigner -verify -verbose -certs app/build/app/outputs/bundle/release/app-release.aab; } 2>&1)"
-          if ! echo "$aab_verify" | grep -q "jar verified."; then
+          aab_verify="$(jarsigner -verify -certs app/build/app/outputs/bundle/release/app-release.aab 2>&1 || true)"
+          if ! grep -q "jar verified." <<< "$aab_verify"; then
             echo "::error::app-release.aab signature verification failed."
             echo "$aab_verify"
             exit 1
           fi
-          if echo "$aab_verify" | grep -q "CN=Android Debug"; then
+          aab_cert="$(keytool -printcert -jarfile app/build/app/outputs/bundle/release/app-release.aab)"
+          echo "$aab_cert"
+          if grep -q "CN=Android Debug" <<< "$aab_cert"; then
             echo "::error::app-release.aab is signed with AndroidDebugKey instead of the release keystore."
             exit 1
           fi
@@ -246,12 +248,12 @@ jobs:
             "app/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk"; do
             apk_manifest="$("$apkanalyzer_bin" manifest print "$apk")"
             for perm in "${forbidden_perms[@]}"; do
-              if echo "$apk_manifest" | grep -Fq "$perm"; then
+              if grep -Fq "$perm" <<< "$apk_manifest"; then
                 echo "::error::$(basename "$apk") contains forbidden permission: $perm"
                 exit 1
               fi
             done
-            if ! echo "$apk_manifest" | grep -Eq 'android:allowBackup="false"'; then
+            if ! grep -Eq 'android:allowBackup="false"' <<< "$apk_manifest"; then
               echo "::error::$(basename "$apk") does not enforce android:allowBackup=\"false\"."
               exit 1
             fi

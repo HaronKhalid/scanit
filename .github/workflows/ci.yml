@@ -55,7 +55,7 @@ jobs:
           set -euo pipefail
           deps_output="$(flutter pub deps --no-dev)"
           echo "$deps_output"
-          if echo "$deps_output" | grep -Eq '^[^A-Za-z0-9_]*(jni|jni_flutter|native_toolchain_c)\b'; then
+          if grep -Eq '^[^A-Za-z0-9_]*(jni|jni_flutter|native_toolchain_c)\b' <<< "$deps_output"; then
             echo "::error::Forbidden JNI or native_toolchain_c dependency detected in runtime dependency tree."
             exit 1
           fi
@@ -152,12 +152,12 @@ jobs:
             local label="$1"
             local xml_content="$2"
             for perm in "${forbidden_perms[@]}"; do
-              if echo "$xml_content" | grep -Fq "$perm"; then
+              if grep -Fq "$perm" <<< "$xml_content"; then
                 echo "::error::$label contains forbidden permission: $perm"
                 exit 1
               fi
             done
-            if ! echo "$xml_content" | grep -Eq 'android:allowBackup="false"'; then
+            if ! grep -Eq 'android:allowBackup="false"' <<< "$xml_content"; then
               echo "::error::$label does not enforce android:allowBackup=\"false\"."
               exit 1
             fi
@@ -219,7 +219,7 @@ jobs:
               exit 1
             fi
             body="$(git show -s --format='%B' "$hash")"
-            if echo "$body" | grep -qiE 'Co-authored-by'; then
+            if grep -qiE 'Co-authored-by' <<< "$body"; then
               echo "::error::Commit $hash contains forbidden trailer."
               exit 1
             fi
