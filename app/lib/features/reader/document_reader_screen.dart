@@ -14,7 +14,13 @@ import '../../core/storage/library_repository.dart';
 import '../../core/storage/vault_storage.dart';
 import '../../core/theme/scanit_tokens.dart';
 import '../../core/utils/lru_memory_cache.dart';
+import '../../core/theme/scanit_theme.dart';
 import '../../core/widgets/empty_state_view.dart';
+import '../../core/widgets/scanit_ui.dart';
+import '../library/document_actions_sheet.dart';
+import '../library/library_ui.dart';
+import '../library/starred_documents.dart';
+import '../tools/tools_routes.dart';
 import '../../l10n/app_localizations.dart';
 import 'pdf_page_renderer.dart';
 import 'pdf_search_service.dart';
@@ -461,6 +467,93 @@ class _DocumentReaderScreenState extends ConsumerState<DocumentReaderScreen> {
     await SharePlus.instance.share(ShareParams(files: files, text: doc.title));
   }
 
+  Future<void> _openMore(ScanDocument doc) async {
+    final result = await showDocumentActionsSheet(
+      context,
+      ref,
+      doc,
+      showOpen: false,
+      onExport: (d, {format}) => _handleShareOrExport(d),
+    );
+    if (!mounted) return;
+    if (result == DocumentActionResult.deleted) {
+      Navigator.of(context).maybePop();
+    } else if (result == DocumentActionResult.changed) {
+      await _loadDocument();
+    }
+  }
+
+  Widget _buildDocActions(BuildContext context, ScanItTokens tokens) {
+    final doc = _document!;
+    Widget item(String label, Widget icon, VoidCallback onTap) => Expanded(
+      child: Semantics(
+        button: true,
+        label: label,
+        excludeSemantics: true,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(12),
+          child: SizedBox(
+            height: 54,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                icon,
+                const SizedBox(height: 4),
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: tokens.textPrimary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    return Row(
+      key: const Key('reader-doc-actions'),
+      children: [
+        item(
+          'Share',
+          StrokeIcon(AppIcons.share, color: tokens.textPrimary),
+          () => unawaited(_handleShareOrExport(doc)),
+        ),
+        item(
+          'Edit',
+          Icon(Icons.edit_outlined, color: tokens.textPrimary),
+          () => unawaited(
+            _openSubRouteAndReload(ScanItRoutes.editorPath(doc.id)),
+          ),
+        ),
+        item(
+          'Sign',
+          StrokeIcon(AppIcons.sign, color: tokens.textPrimary),
+          () => unawaited(
+            _openSubRouteAndReload(toolRouteFor(ToolsRoutes.sign, doc.id)),
+          ),
+        ),
+        item(
+          'Text',
+          StrokeIcon(AppIcons.extractText, color: tokens.textPrimary),
+          () => unawaited(_openSubRouteAndReload(ScanItRoutes.ocrPath(doc.id))),
+        ),
+        item(
+          'More',
+          StrokeIcon(
+            AppIcons.dotsHorizontal,
+            strokeWidth: 3.6,
+            color: tokens.textPrimary,
+          ),
+          () => unawaited(_openMore(doc)),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -470,10 +563,40 @@ class _DocumentReaderScreenState extends ConsumerState<DocumentReaderScreen> {
     return Scaffold(
       backgroundColor: tokens.bgSurfaceSunken,
       appBar: AppBar(
-        title: Text(
-          doc?.title ?? l10n.screenReaderTitle,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
+        backgroundColor: tokens.bgSurfaceSunken,
+        surfaceTintColor: Colors.transparent,
+        titleSpacing: 0,
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              doc?.title ?? l10n.screenReaderTitle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontFamily: Directionality.of(context) == TextDirection.rtl
+                    ? null
+                    : ScanItTheme.fontFamilyDisplay,
+                fontSize: 18,
+                height: 22 / 18,
+                fontWeight: FontWeight.w600,
+                color: tokens.textPrimary,
+              ),
+            ),
+            if (doc != null)
+              Text(
+                '${pagesLabel(doc.pageCount)} · ${formatBytes(doc.byteSize)} · '
+                'Edited ${friendlyDate(doc.updatedAt).toLowerCase()}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  height: 16 / 12,
+                  color: tokens.textSecondary,
+                ),
+              ),
+          ],
         ),
         actions: [
           Semantics(
@@ -485,39 +608,35 @@ class _DocumentReaderScreenState extends ConsumerState<DocumentReaderScreen> {
               icon: Icon(_searchOpen ? Icons.search_off : Icons.search),
             ),
           ),
-          Semantics(
-            label: l10n.actionRunOcr,
-            button: true,
-            child: IconButton(
-              onPressed: doc == null
-                  ? null
-                  : () => unawaited(
-                      _openSubRouteAndReload(ScanItRoutes.ocrPath(doc.id)),
-                    ),
-              tooltip: l10n.actionRunOcr,
-              icon: const Icon(Icons.document_scanner_outlined),
+          if (doc != null)
+            Builder(
+              builder: (context) {
+                final starred = ref
+                    .watch(starredDocumentsProvider)
+                    .contains(doc.id);
+                return IconButton(
+                  tooltip: starred ? 'Unstar document' : 'Star document',
+                  isSelected: starred,
+                  onPressed: () => unawaited(
+                    ref.read(starredDocumentsProvider.notifier).toggle(doc.id),
+                  ),
+                  icon: ShapeIcon(
+                    AppIcons.star,
+                    color: starred
+                        ? ScanItTokens.scanOrange
+                        : tokens.textPrimary,
+                    fill: starred ? ScanItTokens.scanOrange : null,
+                  ),
+                );
+              },
             ),
-          ),
-          Semantics(
-            label: l10n.actionEdit,
-            button: true,
-            child: IconButton(
-              onPressed: doc == null
-                  ? null
-                  : () => unawaited(
-                      _openSubRouteAndReload(ScanItRoutes.editorPath(doc.id)),
-                    ),
-              tooltip: l10n.actionEdit,
-              icon: const Icon(Icons.edit_outlined),
-            ),
-          ),
-          Semantics(
-            label: l10n.actionShare,
-            button: true,
-            child: IconButton(
-              onPressed: doc == null ? null : () => _handleShareOrExport(doc),
-              tooltip: l10n.actionShare,
-              icon: const Icon(Icons.share_outlined),
+          IconButton(
+            tooltip: 'More actions',
+            onPressed: doc == null ? null : () => unawaited(_openMore(doc)),
+            icon: StrokeIcon(
+              AppIcons.dotsHorizontal,
+              strokeWidth: 3.6,
+              color: tokens.textPrimary,
             ),
           ),
         ],
@@ -530,7 +649,15 @@ class _DocumentReaderScreenState extends ConsumerState<DocumentReaderScreen> {
       ),
       bottomNavigationBar: _totalPages > 0
           ? _buildBottomBar(context, l10n, tokens)
-          : null,
+          : (doc != null
+                ? Material(
+                    color: tokens.bgSurface,
+                    child: SafeArea(
+                      top: false,
+                      child: _buildDocActions(context, tokens),
+                    ),
+                  )
+                : null),
     );
   }
 
@@ -778,6 +905,10 @@ class _DocumentReaderScreenState extends ConsumerState<DocumentReaderScreen> {
                   ),
                 ],
               ),
+              if (_document != null) ...[
+                Divider(height: 1, color: tokens.borderSubtle),
+                _buildDocActions(context, tokens),
+              ],
             ],
           ),
         ),

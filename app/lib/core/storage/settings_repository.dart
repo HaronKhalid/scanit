@@ -33,6 +33,19 @@ class SettingsRepository {
     final prefs = await _prefsFuture;
     await prefs.setString(settingsKey, jsonEncode(settings.toJson()));
   }
+
+  static const String onboardingKey = 'scanit.onboarding_seen.v1';
+
+  /// Whether the first-run onboarding has already been shown.
+  Future<bool> hasSeenOnboarding() async {
+    final prefs = await _prefsFuture;
+    return prefs.getBool(onboardingKey) ?? false;
+  }
+
+  Future<void> markOnboardingSeen() async {
+    final prefs = await _prefsFuture;
+    await prefs.setBool(onboardingKey, true);
+  }
 }
 
 final settingsRepositoryProvider = Provider<SettingsRepository>(

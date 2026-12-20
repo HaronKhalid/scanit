@@ -81,83 +81,89 @@ void main() {
     );
   }
 
-  testWidgets(
-    'updates theme, Urdu RTL language, quality/OCR defaults, and persists settings',
-    (tester) async {
-      await tester.pumpWidget(buildHarness());
-      await _pumpAsyncIo(
-        tester,
-        waitForSpinner: true,
-        waitForFinder: find.text('Dark'),
-      );
+  Future<void> pickFromRow(
+    WidgetTester tester,
+    String rowLabel,
+    String option,
+  ) async {
+    final row = find.text(rowLabel);
+    await tester.ensureVisible(row);
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(row);
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await tester.tap(find.text(option).last);
+    await _pumpAsyncIo(tester);
+  }
 
-      // Offline badge banner
+  testWidgets(
+    'Me screen updates theme, quality/OCR defaults, toggles, Urdu RTL and persists',
+    (tester) async {
+      tester.view.physicalSize = const Size(400, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(buildHarness());
+      await _pumpAsyncIo(tester, waitForFinder: find.text('Me'));
+
+      // On-device profile + privacy badge, no account.
+      expect(find.text('Me'), findsOneWidget);
+      expect(find.text('Your library on this device'), findsOneWidget);
       expect(
         find.text('100% Offline · No Account · No Trackers'),
         findsOneWidget,
       );
 
-      // Theme switching -> Dark
-      await tester.tap(find.text('Dark'));
-      await _pumpAsyncIo(tester);
-
       final container = ProviderScope.containerOf(
         tester.element(find.byType(SettingsScreen)),
       );
+
+      await pickFromRow(tester, 'Appearance', 'Dark');
       expect(container.read(appSettingsProvider).themeMode, AppThemeMode.dark);
 
-      // Change Default Scan Quality -> Medium (1800px)
-      final qualityDropdown = find.text('High (2480px)');
-      await tester.scrollUntilVisible(qualityDropdown, 200);
-      await tester.tap(qualityDropdown);
-      await tester.pump(const Duration(milliseconds: 300));
-      await tester.tap(find.text('Medium (1800px)').last);
-      await _pumpAsyncIo(tester);
+      await pickFromRow(tester, 'Default Scan Quality', 'Medium (1800px)');
       expect(
         container.read(appSettingsProvider).defaultQuality,
         ScanQuality.medium,
       );
 
-      // Change Default OCR Language -> English + Urdu
-      final ocrDropdown = find.text('English').last;
-      await tester.scrollUntilVisible(ocrDropdown, 200);
-      await tester.tap(ocrDropdown);
-      await tester.pump(const Duration(milliseconds: 300));
-      await tester.tap(find.text('English + Urdu').last);
-      await _pumpAsyncIo(tester);
+      await pickFromRow(tester, 'Default OCR Language', 'English + Urdu');
       expect(
         container.read(appSettingsProvider).defaultOcrLanguage,
         OcrLanguage.engUrd,
       );
 
-      // Toggle switches (scroll into view on 800x600 test viewport)
       final autoEdge = find.text('Auto Edge Detection');
-      await tester.scrollUntilVisible(autoEdge, 200);
+      await tester.scrollUntilVisible(
+        autoEdge,
+        -150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(autoEdge);
+      await tester.pump(const Duration(milliseconds: 100));
       await tester.tap(autoEdge);
       await _pumpAsyncIo(tester);
-
-      final autoSave = find.text('Save Copies to Gallery');
-      await tester.scrollUntilVisible(autoSave, 200);
-      await tester.tap(autoSave);
+      await tester.tap(find.text('Save Copies to Gallery'));
       await _pumpAsyncIo(tester);
-
       expect(container.read(appSettingsProvider).autoEdgeDetect, isFalse);
       expect(container.read(appSettingsProvider).autoSaveToGallery, isTrue);
 
-      // Scroll back up and switch App Language -> Urdu (RTL)
-      final urduOption = find.text('اردو (Urdu)');
-      await tester.scrollUntilVisible(urduOption, -200);
-      await tester.tap(urduOption);
-      await _pumpAsyncIo(tester, waitForFinder: find.text('ترتیبات'));
-
-      expect(container.read(appSettingsProvider).localeCode, 'ur');
-      expect(find.text('ترتیبات'), findsOneWidget);
-      final dir = Directionality.of(
-        tester.element(find.byType(SettingsScreen)),
+      await pickFromRow(tester, 'App Language', 'اردو (Urdu)');
+      await _pumpAsyncIo(tester);
+      await tester.scrollUntilVisible(
+        find.text('میں'),
+        -300,
+        scrollable: find.byType(Scrollable).first,
       );
-      expect(dir, TextDirection.rtl);
+      expect(container.read(appSettingsProvider).localeCode, 'ur');
+      expect(find.text('میں'), findsOneWidget);
+      expect(
+        Directionality.of(tester.element(find.byType(SettingsScreen))),
+        TextDirection.rtl,
+      );
 
-      // Verify persistence in SettingsRepository
       final persisted = await tester.runAsync(
         () => SettingsRepository().load(),
       );
@@ -167,6 +173,7 @@ void main() {
       expect(persisted?.defaultOcrLanguage, OcrLanguage.engUrd);
       expect(persisted?.autoEdgeDetect, isFalse);
       expect(persisted?.autoSaveToGallery, isTrue);
+      expect(tester.takeException(), isNull);
     },
   );
 
