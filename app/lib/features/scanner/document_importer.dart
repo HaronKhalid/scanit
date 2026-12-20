@@ -83,6 +83,9 @@ class DefaultPdfImportInspector implements PdfImportInspector {
 
   @override
   Future<Uint8List?> renderFirstPageThumbnail(String pdfPath) async {
+    // pdfx only renders on Android/iOS/macOS/Windows; elsewhere (e.g. Linux
+    // CI) it throws asynchronously, so skip the thumbnail.
+    if (!pdfRenderingSupported) return null;
     try {
       final doc = await pdfx.PdfDocument.openFile(pdfPath);
       try {
@@ -112,6 +115,13 @@ class DefaultPdfImportInspector implements PdfImportInspector {
     }
   }
 }
+
+/// Whether the native PDF renderer (`pdfx`) is available on this platform.
+bool get pdfRenderingSupported =>
+    Platform.isAndroid ||
+    Platform.isIOS ||
+    Platform.isMacOS ||
+    Platform.isWindows;
 
 /// Imports camera batches, gallery images, and local image/PDF files into
 /// [VaultStorage] and [LibraryRepository] with atomic file persistence.

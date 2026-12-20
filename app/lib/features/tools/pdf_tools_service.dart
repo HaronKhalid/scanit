@@ -10,6 +10,8 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:pdf_document/pdf_document.dart' as pdoc;
 import 'package:pdfx/pdfx.dart' as pdfx;
 
+import '../scanner/document_importer.dart' show pdfRenderingSupported;
+
 /// One rasterized PDF page.
 class RenderedPage {
   const RenderedPage({
@@ -44,8 +46,15 @@ abstract interface class PdfPageRasterizer {
 class PdfxPageRasterizer implements PdfPageRasterizer {
   const PdfxPageRasterizer();
 
+  void _ensureSupported() {
+    if (!pdfRenderingSupported) {
+      throw UnsupportedError('PDF rendering is not available on this device.');
+    }
+  }
+
   @override
   Future<int> pageCount(String pdfPath) async {
+    _ensureSupported();
     final doc = await pdfx.PdfDocument.openFile(pdfPath);
     try {
       return doc.pagesCount;
@@ -62,6 +71,7 @@ class PdfxPageRasterizer implements PdfPageRasterizer {
     List<int>? pages,
     void Function(int done, int total)? onProgress,
   }) async {
+    _ensureSupported();
     final doc = await pdfx.PdfDocument.openFile(pdfPath);
     try {
       final indices = pages ?? List.generate(doc.pagesCount, (i) => i);

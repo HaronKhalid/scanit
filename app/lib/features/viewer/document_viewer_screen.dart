@@ -146,6 +146,11 @@ class _DocumentViewerScreenState extends ConsumerState<DocumentViewerScreen> {
       _byteSize = await File(path).length();
       _format = OfficeFormat.fromPath(path);
       if (_format == OfficeFormat.pdf) {
+        if (!pdfRenderingSupported) {
+          throw const OfficeParseException(
+            'PDF viewing is not available on this device.',
+          );
+        }
         _pdfController = pdfx.PdfControllerPinch(
           document: pdfx.PdfDocument.openFile(path),
         );
