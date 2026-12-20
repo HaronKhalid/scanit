@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:archive/archive.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -13,10 +14,21 @@ import '../../core/storage/vault_storage.dart';
 import '../../core/theme/scanit_tokens.dart';
 import '../../l10n/app_localizations.dart';
 import '../editor/pdf_manipulation_service.dart';
+import '../tools/pdf_tools_service.dart' show pdfPageRasterizerProvider;
 import 'docx_export_service.dart';
 import 'pdf_export_service.dart';
 
-enum ExportFormat { pdf, docx }
+/// Output formats offered by the export sheet.
+enum ExportFormat {
+  pdf,
+  docx,
+
+  /// JPG per page (a .zip when there is more than one page).
+  images,
+
+  /// Plain text (.txt) from the recognised/embedded text.
+  text,
+}
 
 typedef ExportShareHandler = Future<void> Function(File file, String title);
 typedef ExportFontLoader = Future<PdfExportFontBundle> Function();
@@ -89,6 +101,7 @@ class _ExportSheetState extends ConsumerState<ExportSheet> {
   final TextEditingController _watermarkController = TextEditingController(
     text: 'CONFIDENTIAL',
   );
+  final TextEditingController _fileNameController = TextEditingController();
 
   bool _loadingDoc = true;
   bool _exporting = false;
@@ -116,6 +129,7 @@ class _ExportSheetState extends ConsumerState<ExportSheet> {
   @override
   void dispose() {
     _watermarkController.dispose();
+    _fileNameController.dispose();
     super.dispose();
   }
 
@@ -127,6 +141,9 @@ class _ExportSheetState extends ConsumerState<ExportSheet> {
           ? const <ScanPage>[]
           : await repo.getPagesForDocument(doc.id);
       if (!mounted) return;
+      if (doc != null && _fileNameController.text.isEmpty) {
+        _fileNameController.text = doc.title;
+      }
       setState(() {
         _document = doc;
         _pages = pages;
@@ -207,6 +224,65 @@ class _ExportSheetState extends ConsumerState<ExportSheet> {
     return map;
   }
 
+  /// Page texts in order (OCR results first, then the document cache).
+  String _plainText(ScanDocument doc, Map<String, OcrPageResult> ocr) {
+    final ordered = [..._pages]
+      ..sort((a, b) => a.pageIndex.compareTo(b.pageIndex));
+    final parts = <String>[
+      for (final p in ordered)
+        if ((ocr[p.id]?.fullText ?? '').trim().isNotEmpty)
+          ocr[p.id]!.fullText.trim(),
+    ];
+    if (parts.isNotEmpty) return '${parts.join('\n\n')}\n';
+    return doc.ocrTextCache;
+  }
+
+  /// One JPG per page; zipped when there are several.
+  Future<void> _exportImages(
+    ScanDocument doc,
+    VaultStorage vault,
+    File outFile,
+    String baseName,
+  ) async {
+    final images = <Uint8List>[];
+    final rel = doc.importedPdfRelPath;
+    if (doc.sourceType == DocumentSourceType.importedPdf &&
+        rel != null &&
+        rel.isNotEmpty) {
+      final pdf = await vault.resolveFile(rel);
+      final rendered = await ref
+          .read(pdfPageRasterizerProvider)
+          .render(pdf.path, dpi: 150, jpegQuality: 88);
+      images.addAll(rendered.map((r) => r.jpeg));
+    } else {
+      final ordered = [..._pages]
+        ..sort((a, b) => a.pageIndex.compareTo(b.pageIndex));
+      for (final page in ordered) {
+        final pageRel = page.processedRelPath.isNotEmpty
+            ? page.processedRelPath
+            : page.originalRelPath;
+        if (pageRel.isEmpty) continue;
+        final f = await vault.resolveFile(pageRel);
+        if (f.existsSync()) images.add(await f.readAsBytes());
+      }
+    }
+    if (images.isEmpty) {
+      throw StateError('This document has no page images to export.');
+    }
+    await outFile.parent.create(recursive: true);
+    if (outFile.path.endsWith('.jpg')) {
+      await outFile.writeAsBytes(images.first, flush: true);
+      return;
+    }
+    final archive = Archive();
+    for (var i = 0; i < images.length; i++) {
+      archive.addFile(
+        ArchiveFile.bytes('${baseName}_page_${i + 1}.jpg', images[i]),
+      );
+    }
+    await outFile.writeAsBytes(ZipEncoder().encode(archive), flush: true);
+  }
+
   Future<void> _runExport({required bool shareAfter}) async {
     final doc = _document;
     if (doc == null || _exporting) return;
@@ -224,17 +300,41 @@ class _ExportSheetState extends ConsumerState<ExportSheet> {
       final vaultRoot = await vault.getVaultRoot();
       final ocrResults = await _loadOcrResults(vault, _pages);
 
-      final safeTitle = _sanitizeFileName(doc.title);
+      final chosenName = _fileNameController.text.trim();
+      final safeTitle = _sanitizeFileName(
+        chosenName.isEmpty ? doc.title : chosenName,
+      );
       final stamp = DateTime.now().millisecondsSinceEpoch;
-      final ext = _format == ExportFormat.pdf ? 'pdf' : 'docx';
+      final multiImage = _format == ExportFormat.images && doc.pageCount != 1;
+      final ext = switch (_format) {
+        ExportFormat.pdf => 'pdf',
+        ExportFormat.docx => 'docx',
+        ExportFormat.images => multiImage ? 'zip' : 'jpg',
+        ExportFormat.text => 'txt',
+      };
       final fileName = '${safeTitle}_$stamp.$ext';
-      final mimeType = _format == ExportFormat.pdf
-          ? 'application/pdf'
-          : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+      final mimeType = switch (ext) {
+        'pdf' => 'application/pdf',
+        'docx' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        'zip' => 'application/zip',
+        'jpg' => 'image/jpeg',
+        _ => 'text/plain',
+      };
       final exportRel = vault.exportRelPath(fileName);
       final outFile = await vault.resolveFile(exportRel);
 
-      if (_format == ExportFormat.pdf) {
+      if (_format == ExportFormat.images) {
+        await _exportImages(doc, vault, outFile, safeTitle);
+      } else if (_format == ExportFormat.text) {
+        final text = _plainText(doc, ocrResults);
+        if (text.trim().isEmpty) {
+          throw StateError(
+            'No text found yet. Run "Extract text" on this document first.',
+          );
+        }
+        await outFile.parent.create(recursive: true);
+        await outFile.writeAsString(text, flush: true);
+      } else if (_format == ExportFormat.pdf) {
         final pdfService = ref.read(pdfExportServiceProvider);
         final fonts =
             await (widget.fontLoader ?? PdfExportFontBundle.loadFromAssets)();
@@ -508,10 +608,10 @@ class _ExportSheetState extends ConsumerState<ExportSheet> {
               )
             else ...[
               SegmentedButton<ExportFormat>(
+                showSelectedIcon: false,
                 segments: [
                   ButtonSegment<ExportFormat>(
                     value: ExportFormat.pdf,
-                    icon: const Icon(Icons.picture_as_pdf_outlined),
                     label: Text(
                       l10n.actionExportPdf,
                       maxLines: 1,
@@ -520,12 +620,19 @@ class _ExportSheetState extends ConsumerState<ExportSheet> {
                   ),
                   ButtonSegment<ExportFormat>(
                     value: ExportFormat.docx,
-                    icon: const Icon(Icons.description_outlined),
                     label: Text(
                       l10n.actionExportDocx,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
+                  ),
+                  const ButtonSegment<ExportFormat>(
+                    value: ExportFormat.images,
+                    label: Text('JPG', maxLines: 1),
+                  ),
+                  const ButtonSegment<ExportFormat>(
+                    value: ExportFormat.text,
+                    label: Text('Text', maxLines: 1),
                   ),
                 ],
                 selected: {_format},
@@ -540,7 +647,29 @@ class _ExportSheetState extends ConsumerState<ExportSheet> {
                       },
               ),
               const SizedBox(height: ScanItTokens.spaceMd),
-              if (_format == ExportFormat.pdf) ...[
+              TextField(
+                key: const ValueKey('export-file-name'),
+                controller: _fileNameController,
+                enabled: !_exporting,
+                decoration: const InputDecoration(labelText: 'File name'),
+              ),
+              const SizedBox(height: ScanItTokens.spaceSm),
+              if (_format == ExportFormat.images)
+                Text(
+                  'Each page is saved as a JPG; several pages are bundled in '
+                  'a .zip file.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: tokens.textSecondary,
+                  ),
+                )
+              else if (_format == ExportFormat.text)
+                Text(
+                  'Plain text from the recognised (OCR) or embedded text.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: tokens.textSecondary,
+                  ),
+                )
+              else if (_format == ExportFormat.pdf) ...[
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Searchable OCR PDF'),
