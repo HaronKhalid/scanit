@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<title>Adjust edges</title>
+<script src="d6a2a091-3d54-448b-8ab1-301d237f8cb0"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+
+<style>
+body{margin:0}
+a{color:#2350E6;text-decoration:none}a:hover{color:#1A3BB0}
+</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 844px; overflow: hidden; box-sizing: border-box; padding-top: 12px; background: #0A0E17; font-family: Inter, sans-serif; color: #FFFFFF; display: flex; flex-direction: column">
+
+<div style="display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; padding: 0 12px">
+<a href="M12-Camera.dc.html" aria-label="Back to camera" style="width: 44px; height: 44px; border-radius: 22px; background: #151B29; display: flex; align-items: center; justify-content: center"><svg width="24" height="24" sc-camel-view-box="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg></a>
+<h1 style="margin: 0; text-align: center; font: 600 18px 'Space Grotesk', sans-serif">Adjust edges</h1>
+<span style="font-size: 12px; color: #C8CEDB; text-align: right">1/4</span>
+</div>
+
+<div style="display: flex; justify-content: center; margin-top: 10px">
+<div role="radiogroup" aria-label="Crop area" style="display: flex; padding: 3px; border-radius: 999px; background: #151B29">
+<button role="radio" aria-checked="{{ autoChecked }}" sc-camel-on-click="{{ pickAuto }}" style="height: 38px; min-width: 96px; padding: 0 14px; border: 0; border-radius: 999px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px; font: 600 13px Inter, sans-serif; background: {{ autoBg }}; color: {{ autoColor }}"><svg width="16" height="16" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"></path></svg>Auto</button>
+<button role="radio" aria-checked="{{ fullChecked }}" sc-camel-on-click="{{ pickFull }}" style="height: 38px; min-width: 96px; padding: 0 14px; border: 0; border-radius: 999px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px; font: 600 13px Inter, sans-serif; background: {{ fullBg }}; color: {{ fullColor }}"><svg width="16" height="16" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"></path></svg>Full page</button>
+</div>
+</div>
+
+<div style="position: relative; margin: 14px auto 0; width: 342px; height: 470px; border-radius: 12px; overflow: visible; background-color: #2B221D; background-image: repeating-linear-gradient(93deg, rgba(255,255,255,.03) 0 2px, transparent 2px 11px), repeating-linear-gradient(87deg, rgba(0,0,0,.22) 0 1px, transparent 1px 27px)">
+<svg width="342" height="470" sc-camel-view-box="0 0 342 470" aria-hidden="true" style="position: absolute; inset: 0">
+<g transform="rotate(-3.5 172 235)">
+<rect x="52" y="40" width="240" height="390" fill="#F7F5EF"></rect>
+<rect x="72" y="62" width="36" height="36" rx="6" fill="#CDD5E6"></rect>
+<rect x="192" y="66" width="80" height="7" rx="3" fill="#3A4256"></rect>
+<rect x="216" y="80" width="56" height="5" rx="2" fill="#A9B1C2"></rect>
+<rect x="72" y="122" width="130" height="9" rx="4" fill="#2E3547"></rect>
+<rect x="72" y="144" width="200" height="5" rx="2" fill="#B7BECC"></rect>
+<rect x="72" y="158" width="184" height="5" rx="2" fill="#B7BECC"></rect>
+<rect x="72" y="172" width="168" height="5" rx="2" fill="#B7BECC"></rect>
+<rect x="72" y="194" width="200" height="96" rx="4" fill="none" stroke="#C9D0DC"></rect>
+<path d="M72 218h200M72 242h200M72 266h200M152 194v96M212 194v96" stroke="#C9D0DC"></path>
+<rect x="82" y="203" width="56" height="5" rx="2" fill="#7D8699"></rect><rect x="162" y="203" width="40" height="5" rx="2" fill="#7D8699"></rect><rect x="222" y="203" width="40" height="5" rx="2" fill="#7D8699"></rect>
+<rect x="72" y="310" width="190" height="5" rx="2" fill="#B7BECC"></rect>
+<rect x="72" y="324" width="150" height="5" rx="2" fill="#B7BECC"></rect>
+<path d="M76 398c8-16 12-18 13-10s-3 12 4 5 9-13 12-6 2 9 8 2 11-6 16-2 12 1 18-1" stroke="#3A4C8F" stroke-width="2" fill="none" stroke-linecap="round"></path>
+<rect x="202" y="396" width="70" height="8" rx="3" fill="#2E3547"></rect>
+</g>
+<path d="{{ maskPath }}" fill="rgba(10,14,23,.55)" fill-rule="evenodd"></path>
+<polygon points="{{ quadPoints }}" fill="rgba(79,123,255,.08)" stroke="#4F7BFF" stroke-width="2.5" stroke-linejoin="round"></polygon>
+</svg>
+
+<sc-for list="{{ mids }}" as="h" hint-placeholder-count="4">
+<span style="position: absolute; left: {{ h.x }}; top: {{ h.y }}; width: {{ h.w }}; height: {{ h.h }}; margin: {{ h.m }}; border-radius: 4px; background: #FFFFFF; border: 2.5px solid #4F7BFF; box-sizing: border-box"></span>
+</sc-for>
+<sc-for list="{{ corners }}" as="c" hint-placeholder-count="4">
+<button aria-label="{{ c.label }}" style="position: absolute; left: {{ c.x }}; top: {{ c.y }}; width: 44px; height: 44px; margin: -22px 0 0 -22px; border: 0; padding: 0; background: transparent; cursor: grab; display: flex; align-items: center; justify-content: center"><span style="width: 22px; height: 22px; border-radius: 11px; background: #F26B1D; border: 3px solid #FFFFFF; box-sizing: border-box; box-shadow: 0 2px 8px rgba(0,0,0,.5)"></span></button>
+</sc-for>
+
+<sc-if value="{{ showLoupe }}" hint-placeholder-val="{{ true }}">
+<div aria-hidden="true" style="position: absolute; left: 92px; top: 78px; width: 104px; height: 104px; border-radius: 52px; overflow: hidden; border: 3px solid #FFFFFF; box-shadow: 0 10px 28px rgba(0,0,0,.6); background-color: #2B221D; background-image: repeating-linear-gradient(93deg, rgba(255,255,255,.05) 0 4px, transparent 4px 22px)">
+<div style="position: absolute; left: 52px; top: 52px; width: 200px; height: 200px; transform: rotate(-3.5deg); transform-origin: 0 0; background: #F7F5EF; border-top: 3px solid #4F7BFF; border-left: 3px solid #4F7BFF; margin: -1px 0 0 -1px"><div style="position: absolute; left: 24px; top: 30px; width: 60px; height: 60px; border-radius: 10px; background: #CDD5E6"></div></div>
+<div style="position: absolute; left: 51px; top: 30px; width: 2px; height: 44px; background: #F26B1D"></div>
+<div style="position: absolute; top: 51px; left: 30px; height: 2px; width: 44px; background: #F26B1D"></div>
+<div style="position: absolute; left: 0; right: 0; bottom: 6px; text-align: center; font: 700 10px Inter, sans-serif; color: #FFFFFF; letter-spacing: .5px">4×</div>
+</div>
+</sc-if>
+</div>
+
+<p style="margin: 14px 0 0; text-align: center; font-size: 13px; color: #C8CEDB">{{ hint }}</p>
+
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 0 24px; margin-top: 12px">
+<button aria-label="Rotate left" style="min-height: 56px; border: 0; border-radius: 14px; background: #151B29; color: #FFFFFF; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font: 500 12px Inter, sans-serif"><svg width="22" height="22" sc-camel-view-box="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4v5h5"></path><path d="M5.5 15a7.5 7.5 0 1 0 1.2-7.8L4 9"></path></svg>Rotate left</button>
+<button aria-label="Rotate right" style="min-height: 56px; border: 0; border-radius: 14px; background: #151B29; color: #FFFFFF; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font: 500 12px Inter, sans-serif"><svg width="22" height="22" sc-camel-view-box="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 4v5h-5"></path><path d="M18.5 15a7.5 7.5 0 1 1-1.2-7.8L20 9"></path></svg>Rotate right</button>
+<button sc-camel-on-click="{{ pickAuto }}" style="min-height: 56px; border: 0; border-radius: 14px; background: #151B29; color: #FFFFFF; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font: 500 12px Inter, sans-serif"><svg width="22" height="22" sc-camel-view-box="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path><path d="M3 3v5h5"></path></svg>Reset</button>
+</div>
+
+<div style="padding: 0 24px; margin-top: 16px">
+<a href="M14-Filters.dc.html" style="height: 52px; border-radius: 14px; background: #2350E6; color: #FFFFFF; display: flex; align-items: center; justify-content: center; gap: 8px; font: 600 16px Inter, sans-serif">Next<svg width="20" height="20" sc-camel-view-box="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg></a>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script="" data-props="{&quot;$preview&quot;:{&quot;width&quot;:390,&quot;height&quot;:844}}">
+class Component extends DCLogic {
+renderVals() {
+const s = this.state || {};
+const full = s.crop === 'full';
+const q = full ? [[8,8],[334,8],[334,462],[8,462]] : [[40,48],[280,33],[304,422],[64,437]];
+const names = ['top left corner','top right corner','bottom right corner','bottom left corner'];
+const px = v => Math.round(v) + 'px';
+const mids = q.map((p, i) => {
+const n = q[(i + 1) % 4];
+const horiz = i % 2 === 0;
+return { x: px((p[0] + n[0]) / 2), y: px((p[1] + n[1]) / 2), w: horiz ? '30px' : '10px', h: horiz ? '10px' : '30px', m: horiz ? '-5px 0 0 -15px' : '-15px 0 0 -5px' };
+});
+return {
+quadPoints: q.map(p => p.join(',')).join(' '),
+maskPath: 'M0 0H342V470H0Z M' + q.map(p => p.join(' ')).join(' L') + 'Z',
+corners: q.map((p, i) => ({ x: px(p[0]), y: px(p[1]), label: 'Drag ' + names[i] })),
+mids,
+showLoupe: !full,
+hint: full ? 'Using the whole photo. Drag any handle to trim.' : 'Drag the handles to the page corners',
+autoChecked: full ? 'false' : 'true', fullChecked: full ? 'true' : 'false',
+autoBg: full ? 'transparent' : '#FFFFFF', autoColor: full ? '#C8CEDB' : '#0A0E17',
+fullBg: full ? '#FFFFFF' : 'transparent', fullColor: full ? '#0A0E17' : '#C8CEDB',
+pickAuto: () => this.setState({ crop: 'auto' }),
+pickFull: () => this.setState({ crop: 'full' })
+};
+}
+}
+</script>
+
+
+</body></html>

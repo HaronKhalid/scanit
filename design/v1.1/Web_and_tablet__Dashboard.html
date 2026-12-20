@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<title>Dashboard</title>
+<script src="554e635b-eb13-47c1-b9d9-af27ae645b8b"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+
+<style>
+body{margin:0}
+a{color:#2350E6;text-decoration:none}a:hover{color:#1A3BB0}
+.nv{display:flex;align-items:center;gap:12px;height:44px;padding:0 12px;border-radius:12px;font-size:14px;font-weight:600;color:#475069}
+.nv:hover{background:#F4F6FA;color:#0E1526}
+.th{display:block;width:30px;height:38px;border-radius:6px;background:#fff;border:1px solid #D5DBE7;box-sizing:border-box;padding:7px 5px;flex:none}
+.th i{display:block;height:3px;margin-bottom:4px;border-radius:2px;background:#C9D1E0}
+td{padding:10px 16px;border-top:1px solid #E3E7EF;font-size:14px;color:#475069;white-space:nowrap}
+th{padding:12px 16px;text-align:left;font-size:12px;font-weight:600;letter-spacing:.6px;text-transform:uppercase;color:#5F687C;white-space:nowrap}
+</style>
+</helmet>
+<div style="width: 100%; min-height: 900px; box-sizing: border-box; background: #F4F6FA; font-family: Inter, sans-serif; color: #0E1526">
+<div style="max-width: 1440px; margin: 0 auto; display: flex; flex-wrap: wrap; align-items: stretch">
+
+<aside style="flex: 1 1 240px; max-width: 260px; box-sizing: border-box; background: #fff; border-right: 1px solid #E3E7EF; padding: 24px 16px; display: flex; flex-direction: column; gap: 24px">
+<a href="W01-Dashboard.dc.html" style="display: flex; align-items: center; gap: 10px; padding: 0 8px; color: #0E1526"><svg width="36" height="36" sc-camel-view-box="0 0 72 72" aria-hidden="true"><rect width="72" height="72" rx="18" fill="#2350E6"></rect><path d="M20 30V22a2 2 0 0 1 2-2h8M42 20h8a2 2 0 0 1 2 2v8M52 42v8a2 2 0 0 1-2 2h-8M30 52h-8a2 2 0 0 1-2-2v-8" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round"></path><path d="M16 36h40" stroke="#F26B1D" stroke-width="4" stroke-linecap="round"></path></svg><span style="font-family: 'Space Grotesk', sans-serif; font-size: 22px; font-weight: 700; letter-spacing: -0.5px">ScanIt</span></a>
+<nav aria-label="Main" style="display: flex; flex-direction: column; gap: 2px">
+<a class="nv" href="W01-Dashboard.dc.html" aria-current="page" style="background: #E8EEFF; color: #1A3BB0"><svg width="22" height="22" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"></path></svg>Home</a>
+<a class="nv" href="W01-Dashboard.dc.html"><svg width="22" height="22" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5"></path></svg>All files</a>
+<a class="nv" href="W01-Dashboard.dc.html"><svg width="22" height="22" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg>Folders</a>
+<a class="nv" href="W01-Dashboard.dc.html"><svg width="22" height="22" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21c.8-3.5 3.6-6 7-6s6.2 2.5 7 6M16 3.5a4 4 0 0 1 0 7.5M18 15c2 .8 3.4 3 4 6"></path></svg>Shared</a>
+<a class="nv" href="W01-Dashboard.dc.html"><svg width="22" height="22" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3l-5.5 2.9 1-6.2L3 9.6l6.2-.9z"></path></svg>Starred</a>
+<a class="nv" href="W01-Dashboard.dc.html"><svg width="22" height="22" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13M9 7V4h6v3"></path></svg>Trash</a>
+<a class="nv" href="W03-ToolsHub.dc.html"><svg width="22" height="22" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"></rect><rect x="14" y="3" width="7" height="7" rx="1.5"></rect><rect x="3" y="14" width="7" height="7" rx="1.5"></rect><rect x="14" y="14" width="7" height="7" rx="1.5"></rect></svg>Tools</a>
+</nav>
+</aside>
+
+<main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 24px clamp(16px, 3vw, 32px) 40px; display: flex; flex-direction: column; gap: 28px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px">
+<label style="flex: 1 1 280px; min-width: 0; display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 16px; box-sizing: border-box; background: #fff; border: 1px solid #D5DBE7; border-radius: 14px"><svg width="20" height="20" sc-camel-view-box="0 0 24 24" fill="none" stroke="#5F687C" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg><input type="search" aria-label="Search documents" placeholder="Search documents, text inside scans, folders" style="flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font: 15px Inter, sans-serif; color: #0E1526"></label>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px">
+<button style="display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 18px; border: 1.5px solid #D5DBE7; border-radius: 14px; background: #fff; color: #0E1526; font: 600 15px Inter, sans-serif"><svg width="20" height="20" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"></path></svg>Upload</button>
+<button style="display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 18px; border: 0; border-radius: 14px; background: #2350E6; color: #fff; font: 600 15px Inter, sans-serif"><svg width="20" height="20" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M4 12h16"></path></svg>New scan</button>
+<button title="Shows a QR code. Scan it with your phone camera to start scanning there." style="display: flex; align-items: center; gap: 6px; height: 44px; padding: 0 12px; border: 0; border-radius: 12px; background: #E8EEFF; color: #1A3BB0; font: 600 13px Inter, sans-serif"><svg width="18" height="18" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM11 18h2"></path></svg>Scan with phone</button>
+
+</div>
+</div>
+
+<div style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 8px 24px">
+<div><h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 30px; font-weight: 700; letter-spacing: -0.5px">Your documents</h1><p style="margin: 6px 0 0; font-size: 15px; color: #475069">61 documents · 4 folders</p></div>
+<span style="font-size: 13px; color: #5F687C">New scan sends a QR code to your phone, so the camera does the scanning.</span>
+</div>
+
+<section aria-label="Upload" style="display: flex; flex-wrap: wrap; align-items: center; gap: 20px; padding: 28px; border: 2px dashed #D5DBE7; border-radius: 16px; background: #fff">
+<span style="width: 56px; height: 56px; flex: none; border-radius: 16px; background: #E8EEFF; display: flex; align-items: center; justify-content: center"><svg width="28" height="28" sc-camel-view-box="0 0 24 24" fill="none" stroke="#2350E6" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"></path></svg></span>
+<div style="flex: 1 1 260px; min-width: 0"><h2 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 20px; font-weight: 600">Drop PDFs or images here to convert</h2><p style="margin: 6px 0 0; font-size: 14px; color: #5F687C">PDF, JPG, PNG, HEIC or DOCX up to 100 MB. Pages are cleaned up and made searchable.</p></div>
+<button style="height: 48px; padding: 0 20px; border: 1.5px solid #D5DBE7; border-radius: 14px; background: #fff; color: #0E1526; font: 600 15px Inter, sans-serif">Browse files</button>
+</section>
+
+<section aria-labelledby="qt" style="display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; justify-content: space-between; align-items: center"><h2 id="qt" style="margin: 0; font-size: 12px; font-weight: 600; letter-spacing: 1px; text-transform: uppercase; color: #2350E6">Quick tools</h2><a href="W03-ToolsHub.dc.html" style="font-size: 14px; font-weight: 600">See all tools</a></div>
+<div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px">
+<sc-for list="{{ tools }}" as="t" hint-placeholder-count="6">
+<a href="W03-ToolsHub.dc.html" style="display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: 16px; background: #fff; border: 1px solid #E3E7EF; color: #0E1526"><span style="width: 40px; height: 40px; border-radius: 12px; background: #E8EEFF; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" sc-camel-view-box="0 0 24 24" fill="none" stroke="#2350E6" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ t.d }}"></path></svg></span><span style="font-size: 14px; font-weight: 600">{{ t.name }}</span></a>
+</sc-for>
+</div>
+</section>
+
+<section aria-labelledby="fd" style="display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; justify-content: space-between; align-items: center"><h2 id="fd" style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 22px; font-weight: 600">Folders</h2><button style="height: 44px; padding: 0 14px; border: 0; border-radius: 12px; background: transparent; color: #2350E6; font: 600 14px Inter, sans-serif">New folder</button></div>
+<div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px">
+<sc-for list="{{ folders }}" as="f" hint-placeholder-count="4">
+<a href="W01-Dashboard.dc.html" style="display: flex; align-items: center; gap: 14px; padding: 16px; border-radius: 16px; background: #fff; border: 1px solid #E3E7EF; color: #0E1526"><span style="width: 44px; height: 44px; flex: none; border-radius: 12px; background: {{ f.bg }}; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" sc-camel-view-box="0 0 24 24" fill="none" stroke="{{ f.ink }}" stroke-width="1.75" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg></span><span style="min-width: 0"><span style="display: block; font-size: 15px; font-weight: 600">{{ f.name }}</span><span style="display: block; margin-top: 3px; font-size: 13px; color: #5F687C">{{ f.meta }}</span></span></a>
+</sc-for>
+</div>
+</section>
+
+<section aria-labelledby="rd" style="display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; justify-content: space-between; align-items: center"><h2 id="rd" style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 22px; font-weight: 600">Recent documents</h2><a href="W01-Dashboard.dc.html" style="font-size: 14px; font-weight: 600">View all</a></div>
+<div style="overflow-x: auto; background: #fff; border: 1px solid #E3E7EF; border-radius: 16px">
+<sc-raw-table style="width: 100%; min-width: 760px; border-collapse: collapse">
+<sc-raw-thead><sc-raw-tr><sc-raw-th>Name</sc-raw-th><sc-raw-th>Pages</sc-raw-th><sc-raw-th>Folder</sc-raw-th><sc-raw-th>Modified</sc-raw-th><sc-raw-th>Size</sc-raw-th><sc-raw-th style="text-align: right">Actions</sc-raw-th></sc-raw-tr></sc-raw-thead>
+<sc-raw-tbody>
+<sc-raw-tr><sc-raw-td><a href="W02-DocEditor.dc.html" style="display: flex; align-items: center; gap: 12px; color: #0E1526; font-weight: 600"><span class="th"><i></i><i style="width: 70%"></i><i></i><i style="width: 50%"></i></span>Rental agreement</a></sc-raw-td><sc-raw-td>3</sc-raw-td><sc-raw-td>Work</sc-raw-td><sc-raw-td>Today, 10:42</sc-raw-td><sc-raw-td>1.2 MB</sc-raw-td><sc-raw-td style="text-align: right"><button aria-label="Share Rental agreement" style="width: 44px; height: 44px; border: 0; border-radius: 12px; background: transparent"><svg width="20" height="20" sc-camel-view-box="0 0 24 24" fill="none" stroke="#5F687C" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7M12 3v12M8 7l4-4 4 4"></path></svg></button><button aria-label="More options for Rental agreement" style="width: 44px; height: 44px; border: 0; border-radius: 12px; background: transparent"><svg width="20" height="20" sc-camel-view-box="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.8" fill="#5F687C"></circle><circle cx="12" cy="12" r="1.8" fill="#5F687C"></circle><circle cx="12" cy="19" r="1.8" fill="#5F687C"></circle></svg></button></sc-raw-td></sc-raw-tr>
+<sc-raw-tr><sc-raw-td><a href="W02-DocEditor.dc.html" style="display: flex; align-items: center; gap: 12px; color: #0E1526; font-weight: 600"><span class="th"><i style="width: 60%"></i><i></i><i></i><i style="width: 40%"></i></span>Tax receipt 2026</a></sc-raw-td><sc-raw-td>4</sc-raw-td><sc-raw-td>Receipts</sc-raw-td><sc-raw-td>Yesterday, 18:05</sc-raw-td><sc-raw-td>2.4 MB</sc-raw-td><sc-raw-td style="text-align: right"><button aria-label="Share Tax receipt 2026" style="width: 44px; height: 44px; border: 0; border-radius: 12px; background: transparent"><svg width="20" height="20" sc-camel-view-box="0 0 24 24" fill="none" stroke="#5F687C" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7M12 3v12M8 7l4-4 4 4"></path></svg></button><button aria-label="More options for Tax receipt 2026" style="width: 44px; height: 44px; border: 0; border-radius: 12px; background: transparent"><svg width="20" height="20" sc-camel-view-box="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.8" fill="#5F687C"></circle><circle cx="12" cy="12" r="1.8" fill="#5F687C"></circle><circle cx="12" cy="19" r="1.8" fill="#5F687C"></circle></svg></button></sc-raw-td></sc-raw-tr>
+<sc-raw-tr><sc-raw-td><a href="W02-DocEditor.dc.html" style="display: flex; align-items: center; gap: 12px; color: #0E1526; font-weight: 600"><span class="th"><i style="width: 45%"></i><i style="width: 80%"></i><i style="width: 80%"></i></span>Passport ID</a></sc-raw-td><sc-raw-td>2</sc-raw-td><sc-raw-td>ID cards</sc-raw-td><sc-raw-td>Dec 14, 2026</sc-raw-td><sc-raw-td>860 KB</sc-raw-td><sc-raw-td style="text-align: right"><button aria-label="Share Passport ID" style="width: 44px; height: 44px; border: 0; border-radius: 12px; background: transparent"><svg width="20" height="20" sc-camel-view-box="0 0 24 24" fill="none" stroke="#5F687C" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7M12 3v12M8 7l4-4 4 4"></path></svg></button><button aria-label="More options for Passport ID" style="width: 44px; height: 44px; border: 0; border-radius: 12px; background: transparent"><svg width="20" height="20" sc-camel-view-box="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.8" fill="#5F687C"></circle><circle cx="12" cy="12" r="1.8" fill="#5F687C"></circle><circle cx="12" cy="19" r="1.8" fill="#5F687C"></circle></svg></button></sc-raw-td></sc-raw-tr>
+<sc-raw-tr><sc-raw-td><a href="W02-DocEditor.dc.html" style="display: flex; align-items: center; gap: 12px; color: #0E1526; font-weight: 600"><span class="th"><i></i><i></i><i style="width: 75%"></i><i></i></span>Lecture notes – Physics</a></sc-raw-td><sc-raw-td>12</sc-raw-td><sc-raw-td>Study</sc-raw-td><sc-raw-td>Dec 12, 2026</sc-raw-td><sc-raw-td>8.6 MB</sc-raw-td><sc-raw-td style="text-align: right"><button aria-label="Share Lecture notes – Physics" style="width: 44px; height: 44px; border: 0; border-radius: 12px; background: transparent"><svg width="20" height="20" sc-camel-view-box="0 0 24 24" fill="none" stroke="#5F687C" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7M12 3v12M8 7l4-4 4 4"></path></svg></button><button aria-label="More options for Lecture notes – Physics" style="width: 44px; height: 44px; border: 0; border-radius: 12px; background: transparent"><svg width="20" height="20" sc-camel-view-box="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.8" fill="#5F687C"></circle><circle cx="12" cy="12" r="1.8" fill="#5F687C"></circle><circle cx="12" cy="19" r="1.8" fill="#5F687C"></circle></svg></button></sc-raw-td></sc-raw-tr>
+<sc-raw-tr><sc-raw-td><a href="W02-DocEditor.dc.html" style="display: flex; align-items: center; gap: 12px; color: #0E1526; font-weight: 600"><span class="th"><i style="width: 50%"></i><i></i><i style="width: 90%"></i><i style="width: 35%"></i></span>Invoice #4821</a></sc-raw-td><sc-raw-td>1</sc-raw-td><sc-raw-td>Work</sc-raw-td><sc-raw-td>Dec 9, 2026</sc-raw-td><sc-raw-td>310 KB</sc-raw-td><sc-raw-td style="text-align: right"><button aria-label="Share Invoice #4821" style="width: 44px; height: 44px; border: 0; border-radius: 12px; background: transparent"><svg width="20" height="20" sc-camel-view-box="0 0 24 24" fill="none" stroke="#5F687C" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7M12 3v12M8 7l4-4 4 4"></path></svg></button><button aria-label="More options for Invoice #4821" style="width: 44px; height: 44px; border: 0; border-radius: 12px; background: transparent"><svg width="20" height="20" sc-camel-view-box="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.8" fill="#5F687C"></circle><circle cx="12" cy="12" r="1.8" fill="#5F687C"></circle><circle cx="12" cy="19" r="1.8" fill="#5F687C"></circle></svg></button></sc-raw-td></sc-raw-tr>
+<sc-raw-tr><sc-raw-td><a href="W02-DocEditor.dc.html" style="display: flex; align-items: center; gap: 12px; color: #0E1526; font-weight: 600"><span class="th"><i style="width: 65%"></i><i></i><i></i><i style="width: 55%"></i></span>Medical report</a></sc-raw-td><sc-raw-td>5</sc-raw-td><sc-raw-td>Unsorted</sc-raw-td><sc-raw-td>Dec 2, 2026</sc-raw-td><sc-raw-td>3.1 MB</sc-raw-td><sc-raw-td style="text-align: right"><button aria-label="Share Medical report" style="width: 44px; height: 44px; border: 0; border-radius: 12px; background: transparent"><svg width="20" height="20" sc-camel-view-box="0 0 24 24" fill="none" stroke="#5F687C" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7M12 3v12M8 7l4-4 4 4"></path></svg></button><button aria-label="More options for Medical report" style="width: 44px; height: 44px; border: 0; border-radius: 12px; background: transparent"><svg width="20" height="20" sc-camel-view-box="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.8" fill="#5F687C"></circle><circle cx="12" cy="12" r="1.8" fill="#5F687C"></circle><circle cx="12" cy="19" r="1.8" fill="#5F687C"></circle></svg></button></sc-raw-td></sc-raw-tr>
+</sc-raw-tbody>
+</sc-raw-table>
+</div>
+</section>
+</main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script="" data-props="{&quot;$preview&quot;:{&quot;width&quot;:1440,&quot;height&quot;:1200}}">
+class Component extends DCLogic {
+renderVals() {
+return {
+tools: [
+{ name: "Merge PDF", d: "M6 3v6l6 6v6M18 3v6l-6 6M9 18l3 3 3-3" },
+{ name: "Split PDF", d: "M12 3v18M6 8l-4 4 4 4M18 8l4 4-4 4" },
+{ name: "Compress", d: "M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7" },
+{ name: "PDF to Word", d: "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M8.5 12l1.2 5 2.3-3.5 2.3 3.5 1.2-5" },
+{ name: "Sign", d: "M3 17c3-3 5-8 7-8s-1 8 1 8 3-4 4-4 1 3 3 3M3 21h18" },
+{ name: "Extract text", d: "M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2M9 9h6M12 9v7" }
+],
+folders: [
+{ name: "Work", meta: "9 files · 214 MB", bg: "#E8EEFF", ink: "#2350E6" },
+{ name: "Receipts", meta: "31 files · 96 MB", bg: "#FFE8DA", ink: "#8A3300" },
+{ name: "ID cards", meta: "4 files · 12 MB", bg: "#E2F4EA", ink: "#138A52" },
+{ name: "Study", meta: "17 files · 540 MB", bg: "#EEE9FB", ink: "#5B3CC4" }
+]
+};
+}
+}
+</script>
+
+
+</body></html>

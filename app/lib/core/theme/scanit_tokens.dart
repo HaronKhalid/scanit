@@ -81,6 +81,28 @@ class ScanItTokens extends ThemeExtension<ScanItTokens> {
   final Color ocrHighlightFill;
   final Color ocrHighlightActiveFill;
 
+  // Design constants from the v1.1 style guide (UI/ScanIt app UI design).
+  static const Color scanOrange = Color(0xFFF26B1D);
+  static const Color night = Color(0xFF0A0E17);
+  static const Color cobalt = Color(0xFF2350E6);
+  static const Color cobaltSoft = Color(0xFFE8EEFF);
+
+  /// Tool section tints (background, ink) used by the Tools tab.
+  static const Color toolScanTint = Color(0xFFFFEDE2);
+  static const Color toolScanInk = Color(0xFFB84A0C);
+  static const Color toolConvertTint = Color(0xFFE8EEFF);
+  static const Color toolConvertInk = Color(0xFF2350E6);
+  static const Color toolEditTint = Color(0xFFE3F4EB);
+  static const Color toolEditInk = Color(0xFF138A52);
+  static const Color toolReadTint = Color(0xFFF1E8FF);
+  static const Color toolReadInk = Color(0xFF6B3FD4);
+
+  // v1.1 radii: 8 thumbnails, 14 buttons, 16 cards, 24 sheets.
+  static const double radiusThumb = 8;
+  static const double radiusButton = 14;
+  static const double radiusCard = 16;
+  static const double radiusSheet = 24;
+
   // Spacing scale (dp)
   static const double spaceXs = 4;
   static const double spaceSm = 8;
@@ -118,66 +140,66 @@ class ScanItTokens extends ThemeExtension<ScanItTokens> {
   static const double documentCardAspectRatio = 0.72;
 
   static const ScanItTokens light = ScanItTokens(
-    bgCanvas: Color(0xFFF7F9FC),
+    bgCanvas: Color(0xFFF4F6FA),
     bgSurface: Color(0xFFFFFFFF),
-    bgSurfaceElevated: Color(0xFFEEF2F7),
-    bgSurfaceSunken: Color(0xFFE2E8F0),
-    bgScrim: Color(0x7A0F172A),
-    borderSubtle: Color(0xFFCBD5E1),
-    borderStrong: Color(0xFF94A3B8),
-    textPrimary: Color(0xFF0F172A),
-    textSecondary: Color(0xFF334155),
-    textMuted: Color(0xFF475569),
+    bgSurfaceElevated: Color(0xFFEEF1F7),
+    bgSurfaceSunken: Color(0xFFE3E7EF),
+    bgScrim: Color(0x7A0E1526),
+    borderSubtle: Color(0xFFE3E7EF),
+    borderStrong: Color(0xFFD5DBE7),
+    textPrimary: Color(0xFF0E1526),
+    textSecondary: Color(0xFF5F687C),
+    textMuted: Color(0xFF5F687C),
     textInverse: Color(0xFFFFFFFF),
-    brandPrimary: Color(0xFF0B6B63),
-    brandPrimaryHover: Color(0xFF09564F),
-    brandPrimaryContainer: Color(0xFFCCFBF1),
+    brandPrimary: Color(0xFF2350E6),
+    brandPrimaryHover: Color(0xFF1A3BB0),
+    brandPrimaryContainer: Color(0xFFE8EEFF),
     onBrandPrimary: Color(0xFFFFFFFF),
-    onBrandPrimaryContainer: Color(0xFF064E48),
-    brandSecondary: Color(0xFF1D4ED8),
-    brandSecondaryContainer: Color(0xFFDBEAFE),
+    onBrandPrimaryContainer: Color(0xFF1A3BB0),
+    brandSecondary: Color(0xFFF26B1D),
+    brandSecondaryContainer: Color(0xFFFFEDE2),
     onBrandSecondary: Color(0xFFFFFFFF),
-    onBrandSecondaryContainer: Color(0xFF1E3A8A),
-    statusSuccess: Color(0xFF15803D),
-    statusSuccessContainer: Color(0xFFDCFCE7),
+    onBrandSecondaryContainer: Color(0xFFB84A0C),
+    statusSuccess: Color(0xFF138A52),
+    statusSuccessContainer: Color(0xFFE3F4EB),
     onStatusSuccess: Color(0xFFFFFFFF),
     statusWarning: Color(0xFFB45309),
     statusWarningContainer: Color(0xFFFEF3C7),
     onStatusWarning: Color(0xFFFFFFFF),
-    statusDanger: Color(0xFFB91C1C),
-    statusDangerContainer: Color(0xFFFEE2E2),
+    statusDanger: Color(0xFFD33A2C),
+    statusDangerContainer: Color(0xFFFDE7E4),
     onStatusDanger: Color(0xFFFFFFFF),
-    statusInfo: Color(0xFF0369A1),
-    statusInfoContainer: Color(0xFFE0F2FE),
+    statusInfo: Color(0xFF2350E6),
+    statusInfoContainer: Color(0xFFE8EEFF),
     onStatusInfo: Color(0xFFFFFFFF),
-    scannerOverlay: Color(0x8F070D14),
-    scannerQuadStroke: Color(0xFF14B8A6),
-    scannerQuadFill: Color(0x2E14B8A6),
+    scannerOverlay: Color(0x8F0A0E17),
+    scannerQuadStroke: Color(0xFFF26B1D),
+    scannerQuadFill: Color(0x2EF26B1D),
     ocrHighlightFill: Color(0x6BFACC15),
-    ocrHighlightActiveFill: Color(0x85F97316),
+    ocrHighlightActiveFill: Color(0x85F26B1D),
   );
 
   static const ScanItTokens dark = ScanItTokens(
-    bgCanvas: Color(0xFF0B1118),
-    bgSurface: Color(0xFF131C26),
-    bgSurfaceElevated: Color(0xFF1B2634),
-    bgSurfaceSunken: Color(0xFF070B10),
-    bgScrim: Color(0xB802060C),
-    borderSubtle: Color(0xFF273445),
-    borderStrong: Color(0xFF475569),
-    textPrimary: Color(0xFFF1F5F9),
-    textSecondary: Color(0xFFCBD5E1),
-    textMuted: Color(0xFF94A3B8),
-    textInverse: Color(0xFF0B1118),
-    brandPrimary: Color(0xFF2DD4BF),
-    brandPrimaryHover: Color(0xFF5EEAD4),
-    brandPrimaryContainer: Color(0xFF0F3D39),
-    onBrandPrimary: Color(0xFF042F2E),
-    onBrandPrimaryContainer: Color(0xFF99F6E4),
-    brandSecondary: Color(0xFF60A5FA),
-    brandSecondaryContainer: Color(0xFF1E3A5F),
-    onBrandSecondary: Color(0xFF0B1118),
-    onBrandSecondaryContainer: Color(0xFFDBEAFE),
+    bgCanvas: Color(0xFF0A0E17),
+    bgSurface: Color(0xFF121826),
+    bgSurfaceElevated: Color(0xFF1A2233),
+    bgSurfaceSunken: Color(0xFF05070C),
+    bgScrim: Color(0xB805070C),
+    borderSubtle: Color(0xFF26304A),
+    borderStrong: Color(0xFF3A4562),
+    textPrimary: Color(0xFFEEF1F7),
+    textSecondary: Color(0xFFB4BCCD),
+    textMuted: Color(0xFF8E97AB),
+    textInverse: Color(0xFF0A0E17),
+    brandPrimary: Color(0xFF7C9BFF),
+    brandPrimaryHover: Color(0xFFA3B9FF),
+    brandPrimaryContainer: Color(0xFF1B2A66),
+    onBrandPrimary: Color(0xFF0A0E17),
+    onBrandPrimaryContainer: Color(0xFFDCE4FF),
+    brandSecondary: Color(0xFFFF8A45),
+    brandSecondaryContainer: Color(0xFF4A2410),
+    onBrandSecondary: Color(0xFF1A0A02),
+    onBrandSecondaryContainer: Color(0xFFFFDCC7),
     statusSuccess: Color(0xFF4ADE80),
     statusSuccessContainer: Color(0xFF143823),
     onStatusSuccess: Color(0xFF052E16),
@@ -187,14 +209,14 @@ class ScanItTokens extends ThemeExtension<ScanItTokens> {
     statusDanger: Color(0xFFF87171),
     statusDangerContainer: Color(0xFF451A1A),
     onStatusDanger: Color(0xFF2B0B0B),
-    statusInfo: Color(0xFF38BDF8),
-    statusInfoContainer: Color(0xFF0C3248),
-    onStatusInfo: Color(0xFF041E2B),
-    scannerOverlay: Color(0xAD04080E),
-    scannerQuadStroke: Color(0xFF2DD4BF),
-    scannerQuadFill: Color(0x332DD4BF),
+    statusInfo: Color(0xFF7C9BFF),
+    statusInfoContainer: Color(0xFF1B2A66),
+    onStatusInfo: Color(0xFF0A0E17),
+    scannerOverlay: Color(0xAD05070C),
+    scannerQuadStroke: Color(0xFFF26B1D),
+    scannerQuadFill: Color(0x33F26B1D),
     ocrHighlightFill: Color(0x5CFACC15),
-    ocrHighlightActiveFill: Color(0x80FB923C),
+    ocrHighlightActiveFill: Color(0x80FF8A45),
   );
 
   @override

@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<title>Save document</title>
+<script src="44b5a893-ebbb-4a77-8704-e84a3d8984d5"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+
+<style>
+body{margin:0}
+a{color:#2350E6;text-decoration:none}a:hover{color:#1A3BB0}
+</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 844px; overflow: hidden; box-sizing: border-box; background: #F4F6FA; font-family: Inter, sans-serif; color: #0E1526; padding: 12px 16px 24px; display: flex; flex-direction: column; gap: 14px">
+
+<header style="display: flex; align-items: center; gap: 8px; height: 52px; margin-left: -4px">
+<a href="M15-BatchReview.dc.html" aria-label="Back to pages" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; border-radius: 12px"><svg width="24" height="24" sc-camel-view-box="0 0 24 24" fill="none" stroke="#0E1526" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg></a>
+<h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 22px; font-weight: 600">Save document</h1>
+</header>
+
+<div aria-hidden="true" style="position: relative; height: 120px; display: flex; justify-content: center">
+<div style="position: absolute; top: 8px; width: 80px; height: 104px; background: #fff; border: 1px solid #E3E7EF; border-radius: 6px; transform: translateX(-34px) rotate(-8deg)"></div>
+<div style="position: absolute; top: 8px; width: 80px; height: 104px; background: #fff; border: 1px solid #E3E7EF; border-radius: 6px; transform: translateX(34px) rotate(8deg)"></div>
+<div style="position: absolute; top: 0; width: 84px; height: 110px; background: #fff; border-radius: 6px; box-shadow: 0 8px 20px rgba(14,21,38,.14); padding: 12px 10px; box-sizing: border-box; display: flex; flex-direction: column; gap: 5px"><div style="height: 4px; width: 60%; background: #9AA3B5; border-radius: 2px"></div><div style="height: 3px; background: #C9D1E0"></div><div style="height: 3px; background: #C9D1E0"></div><div style="height: 3px; width: 70%; background: #C9D1E0"></div><div style="height: 3px; background: #C9D1E0"></div><div style="height: 3px; width: 50%; background: #C9D1E0"></div></div>
+<span style="position: absolute; bottom: 0; right: 120px; padding: 3px 8px; border-radius: 999px; background: #0E1526; color: #fff; font-size: 11px; font-weight: 700">4 pages</span>
+</div>
+
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; color: #475069">File name
+<input value="Scan 19 Dec 2026 11-24" style="height: 50px; border: 1.5px solid #2350E6; border-radius: 14px; padding: 0 14px; font: 500 16px Inter, sans-serif; color: #0E1526; background: #fff; box-sizing: border-box">
+</label>
+
+<a href="M07-Files.dc.html" style="display: flex; align-items: center; gap: 12px; height: 54px; padding: 0 14px; background: #fff; border: 1px solid #E3E7EF; border-radius: 14px; color: #0E1526">
+<svg width="22" height="22" sc-camel-view-box="0 0 24 24" fill="#FFE8DA" stroke="#F26B1D" stroke-width="1.75" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg>
+<span style="flex: 1; font-size: 15px"><span style="color: #5F687C">Folder · </span><strong>Receipts</strong></span>
+<svg width="20" height="20" sc-camel-view-box="0 0 24 24" fill="none" stroke="#5F687C" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M9 5l7 7-7 7"></path></svg>
+</a>
+
+<div style="display: flex; flex-direction: column; gap: 6px">
+<span style="font-size: 13px; font-weight: 600; color: #475069">Format</span>
+<div role="group" aria-label="Format" style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; padding: 4px; background: #E3E7EF; border-radius: 14px">
+<sc-for list="{{ formats }}" as="f" hint-placeholder-count="4">
+<button sc-camel-on-click="{{ f.pick }}" aria-pressed="{{ f.on }}" style="height: 40px; border: 0; border-radius: 10px; background: {{ f.bg }}; color: {{ f.color }}; font: 600 14px Inter, sans-serif; box-shadow: {{ f.shadow }}">{{ f.label }}</button>
+</sc-for>
+</div>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 6px">
+<div style="display: flex; justify-content: space-between; font-size: 13px; font-weight: 600; color: #475069"><span>Quality</span><span style="color: #1A3BB0">{{ size }}</span></div>
+<div role="group" aria-label="Quality" style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 4px; background: #E3E7EF; border-radius: 14px">
+<sc-for list="{{ qualities }}" as="q" hint-placeholder-count="3">
+<button sc-camel-on-click="{{ q.pick }}" aria-pressed="{{ q.on }}" style="height: 40px; border: 0; border-radius: 10px; background: {{ q.bg }}; color: {{ q.color }}; font: 600 14px Inter, sans-serif; box-shadow: {{ q.shadow }}">{{ q.label }}</button>
+</sc-for>
+</div>
+</div>
+
+<div style="background: #fff; border: 1px solid #E3E7EF; border-radius: 16px; padding: 0 14px">
+<sc-for list="{{ toggles }}" as="t" hint-placeholder-count="3">
+<div style="display: flex; align-items: center; gap: 12px; height: 52px; border-top: {{ t.border }}">
+<span style="flex: 1; font-size: 15px">{{ t.label }}</span>
+<button sc-camel-on-click="{{ t.flip }}" role="switch" aria-checked="{{ t.on }}" aria-label="{{ t.label }}" style="width: 48px; height: 28px; border: 0; padding: 3px; border-radius: 999px; background: {{ t.track }}; display: flex; justify-content: {{ t.side }}"><span style="width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25)"></span></button>
+</div>
+</sc-for>
+</div>
+
+<a href="M10-DocDetail.dc.html" style="margin-top: auto; height: 54px; border-radius: 14px; background: #2350E6; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 16px; font-weight: 600">Save document</a>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script="" data-props="{&quot;$preview&quot;:{&quot;width&quot;:390,&quot;height&quot;:844}}">
+class Component extends DCLogic {
+renderVals() {
+const s = this.state || {};
+const fmt = s.fmt ?? 'PDF';
+const q = s.q ?? 'Balanced';
+const tg = s.tg ?? { ocr: true, pw: false };
+const seg = (on) => ({ bg: on ? '#fff' : 'transparent', color: on ? '#0E1526' : '#475069', shadow: on ? '0 1px 3px rgba(14,21,38,.15)' : 'none', on: on ? 'true' : 'false' });
+const sizes = { Small: '≈ 0.7 MB', Balanced: '≈ 1.8 MB', Original: '≈ 5.6 MB' };
+const defs = [['ocr', 'Make text searchable (OCR)'], ['pw', 'Add password']];
+return {
+formats: ['PDF', 'JPG', 'Word', 'Long'].map((l) => ({ label: l, ...seg(l === fmt), pick: () => this.setState({ fmt: l }) })),
+qualities: ['Small', 'Balanced', 'Original'].map((l) => ({ label: l, ...seg(l === q), pick: () => this.setState({ q: l }) })),
+size: sizes[q],
+toggles: defs.map(([k, label], i) => ({ label, on: tg[k] ? 'true' : 'false', track: tg[k] ? '#2350E6' : '#C9D1E0', side: tg[k] ? 'flex-end' : 'flex-start', border: i ? '1px solid #E3E7EF' : '0', flip: () => this.setState({ tg: { ...tg, [k]: !tg[k] } }) })),
+};
+}
+}
+</script>
+
+
+</body></html>

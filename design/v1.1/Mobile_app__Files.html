@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<title>Files</title>
+<script src="844405d4-0b16-4f4b-8e40-a8b228ee00b0"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+
+<style>
+body{margin:0}
+a{color:#2350E6;text-decoration:none}a:hover{color:#1A3BB0}
+</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 844px; overflow: hidden; box-sizing: border-box; background: #F4F6FA; font-family: Inter, sans-serif; color: #0E1526">
+<main style="padding: 12px 20px 0; display: flex; flex-direction: column">
+
+<header style="height: 44px; display: flex; align-items: center; gap: 4px">
+<h1 style="flex: 1; margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 28px; line-height: 32px; font-weight: 700; letter-spacing: -0.5px">Files</h1>
+<button aria-label="Sort: last modified" style="width: 44px; height: 44px; border: 0; border-radius: 14px; background: transparent; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="22" height="22" sc-camel-view-box="0 0 24 24" fill="none" stroke="#0E1526" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4"></path></svg></button>
+<button aria-label="Switch to list view" style="width: 44px; height: 44px; border: 0; border-radius: 14px; background: transparent; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="22" height="22" sc-camel-view-box="0 0 24 24" fill="none" stroke="#0E1526" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13"></path><circle cx="3.5" cy="6" r=".8"></circle><circle cx="3.5" cy="12" r=".8"></circle><circle cx="3.5" cy="18" r=".8"></circle></svg></button>
+<button aria-label="Select documents" style="width: 44px; height: 44px; border: 0; border-radius: 14px; background: transparent; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="22" height="22" sc-camel-view-box="0 0 24 24" fill="none" stroke="#0E1526" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"></rect><path d="m8 12 3 3 5-6"></path></svg></button>
+</header>
+
+<div role="group" aria-label="Filter documents" style="margin-top: 12px; display: flex; gap: 8px">
+<sc-for list="{{ chips }}" as="c" hint-placeholder-count="5">
+<button sc-camel-on-click="{{ c.pick }}" aria-pressed="{{ c.pressed }}" style="height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid {{ c.border }}; background: {{ c.bg }}; color: {{ c.color }}; font: 600 13px Inter, sans-serif; cursor: pointer; white-space: nowrap">{{ c.label }}</button>
+</sc-for>
+</div>
+
+<section aria-labelledby="fh" style="margin-top: 18px">
+<div style="display: flex; align-items: center; justify-content: space-between; height: 24px">
+<h2 id="fh" style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 19px; font-weight: 600">Folders</h2>
+<button style="height: 44px; margin: -10px 0; padding: 0 4px; border: 0; background: transparent; display: flex; align-items: center; gap: 4px; color: #2350E6; font: 600 14px Inter, sans-serif; cursor: pointer"><svg width="18" height="18" sc-camel-view-box="0 0 24 24" fill="none" stroke="#2350E6" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>New folder</button>
+</div>
+<div style="margin-top: 10px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px">
+<sc-for list="{{ folders }}" as="f" hint-placeholder-count="4">
+<a href="M08-Folder.dc.html" style="height: 64px; box-sizing: border-box; padding: 0 12px; background: #fff; border: 1px solid #E3E7EF; border-radius: 16px; display: flex; align-items: center; gap: 12px; color: #0E1526">
+<span style="width: 40px; height: 40px; flex: none; border-radius: 12px; background: {{ f.bg }}; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" sc-camel-view-box="0 0 24 24" fill="{{ f.fill }}" stroke="{{ f.color }}" stroke-width="1.75" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg></span>
+<span style="display: flex; flex-direction: column; min-width: 0"><span style="font-weight: 600; font-size: 15px; line-height: 20px">{{ f.name }}</span><span style="font-size: 12px; line-height: 16px; color: #5F687C">{{ f.count }}</span></span>
+</a>
+</sc-for>
+</div>
+</section>
+
+<section aria-labelledby="dh" style="margin-top: 18px">
+<div style="display: flex; align-items: center; justify-content: space-between; height: 24px">
+<h2 id="dh" style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 19px; font-weight: 600">All documents</h2>
+<span style="font-size: 13px; color: #5F687C">Last modified</span>
+</div>
+<div style="margin-top: 10px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px">
+<sc-for list="{{ docs }}" as="d" hint-placeholder-count="4">
+<a href="M10-DocDetail.dc.html" style="position: relative; box-sizing: border-box; padding: 10px; background: #fff; border: 1px solid #E3E7EF; border-radius: 16px; display: flex; flex-direction: column; color: #0E1526">
+<span style="height: 112px; border-radius: 10px; background: #EEF1F6; display: flex; align-items: flex-end; justify-content: center; overflow: hidden">
+<span style="width: 84px; height: 102px; box-sizing: border-box; background: #fff; border-radius: 4px 4px 0 0; box-shadow: 0 1px 4px rgba(14,21,38,.12); padding: 12px 10px; display: flex; flex-direction: column; gap: 5px">
+<span style="height: 4px; width: 60%; background: #8C96AB; border-radius: 2px"></span>
+<span style="height: 3px; background: #C9D1E0; border-radius: 2px"></span>
+<span style="height: 3px; background: #C9D1E0; border-radius: 2px"></span>
+<span style="height: 3px; width: 75%; background: #C9D1E0; border-radius: 2px"></span>
+<span style="height: 3px; background: #C9D1E0; border-radius: 2px"></span>
+<sc-if value="{{ d.signed }}" hint-placeholder-val="{{ true }}"><svg width="40" height="14" sc-camel-view-box="0 0 40 14" aria-hidden="true" style="margin-top: 4px"><path d="M2 10c4-1 5-8 8-8s-1 9 3 9 4-6 7-6 3 4 6 4 5-2 12-2" fill="none" stroke="#2350E6" stroke-width="1.5" stroke-linecap="round"></path></svg></sc-if>
+</span>
+</span>
+<span style="position: absolute; top: 16px; left: 16px; padding: 1px 6px; border-radius: 6px; background: {{ d.tagBg }}; color: {{ d.tagColor }}; font-size: 11px; font-weight: 700; line-height: 16px">{{ d.tag }}</span>
+<span style="margin-top: 8px; font-weight: 600; font-size: 14px; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ d.name }}</span>
+<span style="margin-top: 2px; font-size: 12px; line-height: 16px; color: #5F687C">{{ d.meta }}</span>
+</a>
+</sc-for>
+</div>
+</section>
+</main>
+
+<nav aria-label="Main" style="position: absolute; left: 0; right: 0; bottom: 0; height: 84px; box-sizing: border-box; padding: 0 8px 18px; background: #fff; border-top: 1px solid #E3E7EF; display: flex; justify-content: space-around; align-items: center">
+<a href="M06-Home.dc.html" style="width: 64px; height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 11px; font-weight: 600; color: #5F687C"><svg width="24" height="24" sc-camel-view-box="0 0 24 24" fill="none" stroke="#5F687C" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"></path></svg>Home</a>
+<a href="M07-Files.dc.html" aria-current="page" style="width: 64px; height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 11px; font-weight: 600; color: #2350E6"><svg width="24" height="24" sc-camel-view-box="0 0 24 24" fill="none" stroke="#2350E6" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg>Files</a>
+<a href="M12-Camera.dc.html" aria-label="Scan" style="width: 60px; height: 60px; transform: translateY(-14px); border-radius: 22px; background: #2350E6; display: flex; align-items: center; justify-content: center; box-shadow: 0 8px 20px rgba(35,80,230,.35)"><svg width="28" height="28" sc-camel-view-box="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M4 12h16"></path></svg></a>
+<a href="M20-Tools.dc.html" style="width: 64px; height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 11px; font-weight: 600; color: #5F687C"><svg width="24" height="24" sc-camel-view-box="0 0 24 24" fill="none" stroke="#5F687C" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"></rect><rect x="14" y="3" width="7" height="7" rx="1.5"></rect><rect x="3" y="14" width="7" height="7" rx="1.5"></rect><rect x="14" y="14" width="7" height="7" rx="1.5"></rect></svg>Tools</a>
+<a href="M25-Settings.dc.html" style="width: 64px; height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 11px; font-weight: 600; color: #5F687C"><svg width="24" height="24" sc-camel-view-box="0 0 24 24" fill="none" stroke="#5F687C" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"></path></svg>Me</a>
+</nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script="" data-props="{&quot;$preview&quot;:{&quot;width&quot;:390,&quot;height&quot;:844}}">
+class Component extends DCLogic {
+renderVals() {
+const sel = (this.state && this.state.sel) || "all";
+const labels = [["all", "All"], ["pdf", "PDF"], ["img", "Images"], ["signed", "Signed"], ["star", "Starred"]];
+const chips = labels.map(([id, label]) => {
+const on = id === sel;
+return { label, pressed: on ? "true" : "false", bg: on ? "#0E1526" : "#FFFFFF", color: on ? "#FFFFFF" : "#0E1526", border: on ? "#0E1526" : "#D5DBE7", pick: () => this.setState({ sel: id }) };
+});
+const pdf = { tag: "PDF", tagBg: "#E8EEFF", tagColor: "#1A3BB0", type: "pdf" };
+const jpg = { tag: "JPG", tagBg: "#FFE8DA", tagColor: "#8A3300", type: "img" };
+const all = [
+{ name: "Rental agreement", meta: "Today · 3 pages", signed: true, star: true, ...pdf },
+{ name: "Tax receipt 2026", meta: "Yesterday · 4 pages", signed: false, star: false, ...pdf },
+{ name: "Passport ID", meta: "Dec 16 · 2 pages", signed: false, star: true, ...jpg },
+{ name: "Invoice #4821", meta: "Dec 12 · 1 page", signed: true, star: false, ...pdf },
+{ name: "Lecture notes – Physics", meta: "Dec 14 · 12 pages", signed: false, star: false, ...pdf },
+{ name: "Medical report", meta: "Dec 9 · 2 pages", signed: false, star: true, ...pdf }
+];
+const docs = all.filter(d => sel === "all" || (sel === "signed" ? d.signed : sel === "star" ? d.star : d.type === sel)).slice(0, 4);
+return {
+chips,
+docs,
+folders: [
+{ name: "Work", count: "14 files", bg: "#E8EEFF", color: "#2350E6", fill: "#C9D6FF" },
+{ name: "Receipts", count: "32 files", bg: "#FFE8DA", color: "#C2520F", fill: "#FFCBA8" },
+{ name: "ID cards", count: "5 files", bg: "#DFF3E8", color: "#138A52", fill: "#B5E2C8" },
+{ name: "Study", count: "21 files", bg: "#EEE6FB", color: "#6A3FC2", fill: "#D7C6F5" }
+]
+};
+}
+}
+</script>
+
+
+</body></html>

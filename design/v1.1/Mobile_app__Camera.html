@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<title>Camera</title>
+<script src="4fb28226-5606-48c4-a72e-9bd0a3e8130b"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+
+<style>
+body{margin:0}
+a{color:#2350E6;text-decoration:none}a:hover{color:#1A3BB0}
+@keyframes sweep{0%{top:3%}50%{top:95%}100%{top:3%}}
+.scanline{animation:sweep 2.8s ease-in-out infinite}
+.noscroll::-webkit-scrollbar{display:none}
+@media (prefers-reduced-motion: reduce){.scanline{animation:none;top:50%}}
+</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 844px; overflow: hidden; box-sizing: border-box; padding-top: 12px; background: #0A0E17; font-family: Inter, sans-serif; color: #FFFFFF; display: flex; flex-direction: column">
+
+<div style="display: flex; justify-content: space-between; align-items: center; padding: 0 12px">
+<a href="M06-Home.dc.html" aria-label="Close camera" style="width: 44px; height: 44px; border-radius: 22px; background: #151B29; display: flex; align-items: center; justify-content: center"><svg width="24" height="24" sc-camel-view-box="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg></a>
+<div style="display: flex; gap: 8px">
+<button sc-camel-on-click="{{ toggleFlash }}" aria-label="Flash" aria-pressed="{{ flashPressed }}" style="width: 44px; height: 44px; border: 0; border-radius: 22px; background: #151B29; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="24" height="24" sc-camel-view-box="0 0 24 24" fill="none" stroke="{{ flashColor }}" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"></path></svg></button>
+<button sc-camel-on-click="{{ toggleGrid }}" aria-label="Grid lines" aria-pressed="{{ gridPressed }}" style="width: 44px; height: 44px; border: 0; border-radius: 22px; background: #151B29; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="24" height="24" sc-camel-view-box="0 0 24 24" fill="none" stroke="{{ gridColor }}" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="2.5"></rect><path d="M9.2 3.5v17M14.8 3.5v17M3.5 9.2h17M3.5 14.8h17"></path></svg></button>
+<button aria-label="Resolution: HD" style="width: 44px; height: 44px; border: 0; border-radius: 22px; background: #151B29; display: flex; align-items: center; justify-content: center; cursor: pointer; color: #FFFFFF"><span style="font: 700 11px Inter, sans-serif; letter-spacing: .5px; border: 1.75px solid #FFFFFF; border-radius: 5px; padding: 2px 4px">HD</span></button>
+<button aria-label="Camera settings" style="width: 44px; height: 44px; border: 0; border-radius: 22px; background: #151B29; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="24" height="24" sc-camel-view-box="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"></path><circle cx="16" cy="7" r="2"></circle><circle cx="8" cy="17" r="2"></circle></svg></button>
+</div>
+</div>
+
+<div style="position: relative; margin: 8px 12px 0; height: 500px; border-radius: 20px; overflow: hidden; background-color: #2B221D; background-image: repeating-linear-gradient(93deg, rgba(255,255,255,.03) 0 2px, transparent 2px 11px), repeating-linear-gradient(87deg, rgba(0,0,0,.22) 0 1px, transparent 1px 27px)">
+<div style="position: absolute; top: 14px; left: 14px; display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px; background: rgba(10,14,23,.78); font-size: 12px; font-weight: 600; color: #FFFFFF"><span style="width: 8px; height: 8px; border-radius: 4px; background: #3DDC97"></span>Page detected</div>
+<div style="position: absolute; top: 14px; right: 14px; padding: 6px 10px; border-radius: 999px; background: rgba(10,14,23,.78); font-size: 12px; font-weight: 600; color: #C8CEDB">A4 · 1 of 4</div>
+
+<div style="position: absolute; left: 50%; top: 47%; width: 236px; height: 322px; transform: translate(-50%, -50%) rotate(-4deg)">
+<div style="position: absolute; inset: 0; background: #FBFAF6; box-shadow: 0 18px 40px rgba(0,0,0,.55); padding: 22px 20px; box-sizing: border-box; display: flex; flex-direction: column; gap: 8px">
+<div style="display: flex; justify-content: space-between; align-items: center"><div style="width: 34px; height: 34px; border-radius: 8px; background: #CDD5E6"></div><div style="display: flex; flex-direction: column; gap: 5px; align-items: flex-end"><div style="width: 80px; height: 6px; border-radius: 3px; background: #3A4256"></div><div style="width: 54px; height: 4px; border-radius: 2px; background: #A9B1C2"></div></div></div>
+<div style="height: 8px; width: 60%; margin-top: 10px; border-radius: 3px; background: #2E3547"></div>
+<div style="height: 4px; border-radius: 2px; background: #B7BECC"></div>
+<div style="height: 4px; width: 92%; border-radius: 2px; background: #B7BECC"></div>
+<div style="height: 4px; width: 84%; border-radius: 2px; background: #B7BECC"></div>
+<div style="margin-top: 6px; border: 1px solid #C9D0DC; border-radius: 4px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; padding: 8px">
+<div style="height: 4px; background: #7D8699; border-radius: 2px"></div><div style="height: 4px; background: #7D8699; border-radius: 2px"></div><div style="height: 4px; background: #7D8699; border-radius: 2px"></div>
+<div style="height: 4px; background: #C9D0DC; border-radius: 2px"></div><div style="height: 4px; background: #C9D0DC; border-radius: 2px"></div><div style="height: 4px; background: #C9D0DC; border-radius: 2px"></div>
+<div style="height: 4px; background: #C9D0DC; border-radius: 2px"></div><div style="height: 4px; background: #C9D0DC; border-radius: 2px"></div><div style="height: 4px; background: #C9D0DC; border-radius: 2px"></div>
+</div>
+<div style="height: 4px; width: 88%; margin-top: 6px; border-radius: 2px; background: #B7BECC"></div>
+<div style="height: 4px; width: 70%; border-radius: 2px; background: #B7BECC"></div>
+<div style="display: flex; justify-content: space-between; align-items: flex-end; margin-top: auto"><svg width="70" height="24" sc-camel-view-box="0 0 70 24" fill="none" stroke="#3A4C8F" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M3 18c6-12 9-14 10-8s-2 9 3 4 7-10 9-5 1 7 6 2 8-5 12-2 9 1 14-1"></path></svg><div style="width: 58px; height: 7px; border-radius: 3px; background: #2E3547"></div></div>
+</div>
+<div style="position: absolute; inset: -6px; border: 2px solid #4F7BFF; border-radius: 3px; background: rgba(79,123,255,.07)"></div>
+<span style="position: absolute; left: -13px; top: -13px; width: 14px; height: 14px; border-radius: 7px; background: #F26B1D; border: 2px solid #FFFFFF; box-sizing: border-box"></span>
+<span style="position: absolute; right: -13px; top: -13px; width: 14px; height: 14px; border-radius: 7px; background: #F26B1D; border: 2px solid #FFFFFF; box-sizing: border-box"></span>
+<span style="position: absolute; right: -13px; bottom: -13px; width: 14px; height: 14px; border-radius: 7px; background: #F26B1D; border: 2px solid #FFFFFF; box-sizing: border-box"></span>
+<span style="position: absolute; left: -13px; bottom: -13px; width: 14px; height: 14px; border-radius: 7px; background: #F26B1D; border: 2px solid #FFFFFF; box-sizing: border-box"></span>
+<div class="scanline" style="position: absolute; left: -6px; right: -6px; top: 3%; height: 2px; background: #F26B1D; box-shadow: 0 0 14px 3px rgba(242,107,29,.55)"></div>
+</div>
+
+<sc-if value="{{ grid }}" hint-placeholder-val="{{ false }}">
+<div aria-hidden="true" style="position: absolute; inset: 0; pointer-events: none">
+<div style="position: absolute; top: 0; bottom: 0; left: 33.33%; width: 1px; background: rgba(255,255,255,.22)"></div>
+<div style="position: absolute; top: 0; bottom: 0; left: 66.66%; width: 1px; background: rgba(255,255,255,.22)"></div>
+<div style="position: absolute; left: 0; right: 0; top: 33.33%; height: 1px; background: rgba(255,255,255,.22)"></div>
+<div style="position: absolute; left: 0; right: 0; top: 66.66%; height: 1px; background: rgba(255,255,255,.22)"></div>
+</div>
+</sc-if>
+
+<div style="position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-radius: 999px; background: rgba(10,14,23,.82); font-size: 14px; font-weight: 600; white-space: nowrap">
+<span style="width: 8px; height: 8px; border-radius: 4px; background: #F26B1D"></span>
+<sc-if value="{{ auto }}" hint-placeholder-val="{{ true }}"><span>Hold steady — auto capturing</span></sc-if>
+<sc-if value="{{ manual }}" hint-placeholder-val="{{ false }}"><span>Tap the shutter to capture</span></sc-if>
+</div>
+</div>
+
+<div class="noscroll" role="radiogroup" aria-label="Scan mode" style="display: flex; gap: 2px; margin-top: 8px; padding: 0 14px; overflow-x: auto; scrollbar-width: none">
+<sc-for list="{{ modes }}" as="m" hint-placeholder-count="6">
+<button role="radio" aria-checked="{{ m.checked }}" sc-camel-on-click="{{ m.pick }}" style="flex: none; min-height: 48px; padding: 6px 10px; border: 0; background: transparent; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; white-space: nowrap; font: 14px Inter, sans-serif; font-weight: {{ m.weight }}; color: {{ m.color }}">{{ m.label }}<span style="width: 5px; height: 5px; border-radius: 3px; background: {{ m.dot }}"></span></button>
+</sc-for>
+</div>
+
+<div style="display: flex; justify-content: center; margin-top: 6px">
+<div role="radiogroup" aria-label="Capture type" style="display: flex; padding: 3px; border-radius: 999px; background: #151B29">
+<button role="radio" aria-checked="{{ singleChecked }}" sc-camel-on-click="{{ pickSingle }}" style="height: 40px; min-width: 88px; padding: 0 16px; border: 0; border-radius: 999px; cursor: pointer; font: 600 13px Inter, sans-serif; background: {{ singleBg }}; color: {{ singleColor }}">Single</button>
+<button role="radio" aria-checked="{{ batchChecked }}" sc-camel-on-click="{{ pickBatch }}" style="height: 40px; min-width: 88px; padding: 0 16px; border: 0; border-radius: 999px; cursor: pointer; font: 600 13px Inter, sans-serif; background: {{ batchBg }}; color: {{ batchColor }}">Batch</button>
+</div>
+</div>
+
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: center; padding: 14px 28px 0">
+<a href="M15-BatchReview.dc.html" aria-label="Review 3 scanned pages" style="position: relative; justify-self: start; width: 56px; height: 56px; border-radius: 12px; background: #151B29; border: 1.5px solid #3A4256; display: flex; align-items: center; justify-content: center; box-sizing: border-box">
+<div style="width: 30px; height: 40px; border-radius: 4px; background: #FBFAF6; transform: rotate(-4deg); padding: 6px 5px; box-sizing: border-box; display: flex; flex-direction: column; gap: 3px"><div style="height: 3px; background: #7D8699; border-radius: 2px"></div><div style="height: 2px; width: 70%; background: #B7BECC; border-radius: 1px"></div><div style="height: 2px; background: #B7BECC; border-radius: 1px"></div><div style="height: 2px; width: 60%; background: #B7BECC; border-radius: 1px"></div></div>
+<span style="position: absolute; top: -8px; right: -8px; min-width: 22px; height: 22px; border-radius: 11px; background: #F26B1D; color: #0A0E17; font: 700 12px Inter, sans-serif; display: flex; align-items: center; justify-content: center; border: 2px solid #0A0E17">3</span>
+</a>
+<a href="M13-Crop.dc.html" aria-label="Capture page" style="justify-self: center; width: 80px; height: 80px; border-radius: 40px; border: 4px solid #FFFFFF; box-sizing: border-box; display: flex; align-items: center; justify-content: center"><span style="width: 62px; height: 62px; border-radius: 31px; background: #FFFFFF"></span></a>
+<button sc-camel-on-click="{{ toggleAuto }}" aria-pressed="{{ autoPressed }}" aria-label="Auto capture" style="justify-self: end; min-width: 56px; min-height: 56px; border: 0; background: transparent; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: #C8CEDB; font: 600 12px Inter, sans-serif">
+<span style="width: 36px; height: 20px; border-radius: 10px; padding: 2px; box-sizing: border-box; display: flex; justify-content: {{ autoJustify }}; background: {{ autoTrack }}"><span style="width: 16px; height: 16px; border-radius: 8px; background: #FFFFFF"></span></span>Auto</button>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script="" data-props="{&quot;$preview&quot;:{&quot;width&quot;:390,&quot;height&quot;:844}}">
+class Component extends DCLogic {
+renderVals() {
+const s = this.state || {};
+const mode = s.mode || 'doc';
+const auto = s.auto !== false;
+const batch = s.batch !== false;
+const grid = !!s.grid;
+const flash = !!s.flash;
+const list = [['doc','Document'],['id','ID card'],['book','Book'],['board','Whiteboard'],['qr','QR code'],['ocr','Text (OCR)']];
+return {
+modes: list.map(([id, label]) => ({
+label,
+checked: mode === id ? 'true' : 'false',
+weight: mode === id ? 700 : 500,
+color: mode === id ? '#FFFFFF' : '#C8CEDB',
+dot: mode === id ? '#F26B1D' : 'transparent',
+pick: () => this.setState({ mode: id })
+})),
+auto, manual: !auto,
+autoPressed: auto ? 'true' : 'false',
+autoTrack: auto ? '#2350E6' : '#3A4256',
+autoJustify: auto ? 'flex-end' : 'flex-start',
+toggleAuto: () => this.setState({ auto: !auto }),
+grid, gridPressed: grid ? 'true' : 'false', gridColor: grid ? '#F26B1D' : '#FFFFFF',
+toggleGrid: () => this.setState({ grid: !grid }),
+flashPressed: flash ? 'true' : 'false', flashColor: flash ? '#F26B1D' : '#FFFFFF',
+toggleFlash: () => this.setState({ flash: !flash }),
+singleChecked: batch ? 'false' : 'true', batchChecked: batch ? 'true' : 'false',
+singleBg: batch ? 'transparent' : '#FFFFFF', singleColor: batch ? '#C8CEDB' : '#0A0E17',
+batchBg: batch ? '#FFFFFF' : 'transparent', batchColor: batch ? '#0A0E17' : '#C8CEDB',
+pickSingle: () => this.setState({ batch: false }),
+pickBatch: () => this.setState({ batch: true })
+};
+}
+}
+</script>
+
+
+</body></html>
