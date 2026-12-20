@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -101,6 +103,25 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('1 of 1'), findsOneWidget);
     expect(find.byType(SheetGrid), findsOneWidget);
+  });
+
+  testWidgets('opens a real .docx file from disk', (tester) async {
+    final dir = await tester.runAsync(
+      () => Directory.systemTemp.createTemp('viewer_file'),
+    );
+    addTearDown(() => dir!.deleteSync(recursive: true));
+    final file = File('${dir!.path}/Quarterly.docx')
+      ..writeAsBytesSync(buildDocx());
+    await tester.pumpWidget(_host(DocumentViewerScreen(filePath: file.path)));
+    for (var i = 0; i < 100 && find.byType(PaperPage).evaluate().isEmpty; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 30)),
+      );
+      await tester.pump(const Duration(milliseconds: 30));
+    }
+    expect(find.byType(PaperPage), findsWidgets);
+    expect(find.text('Quarterly'), findsOneWidget);
+    expect(find.textContaining('DOCX'), findsOneWidget);
   });
 
   testWidgets('missing files show a friendly error state', (tester) async {

@@ -77,11 +77,7 @@ class LocalOfficeToPdfConverter extends OfficeToPdfConverter {
     }
     final fonts = await _fontLoader();
     final title = _baseName(inputPath);
-    final bytes = await Isolate.run(() {
-      final input = File(inputPath).readAsBytesSync();
-      final parsed = OfficeParser.parse(input, format);
-      return buildOfficePdf(parsed, fonts, title: title);
-    });
+    final bytes = await _convertInBackground(inputPath, format, fonts, title);
     final out = File(outputPath);
     await out.parent.create(recursive: true);
     await out.writeAsBytes(bytes, flush: true);
@@ -98,6 +94,17 @@ class LocalOfficeToPdfConverter extends OfficeToPdfConverter {
     return dot <= 0 ? name : name.substring(0, dot);
   }
 }
+
+Future<Uint8List> _convertInBackground(
+  String inputPath,
+  OfficeFormat format,
+  OfficePdfFonts fonts,
+  String title,
+) => Isolate.run(() {
+  final input = File(inputPath).readAsBytesSync();
+  final parsed = OfficeParser.parse(input, format);
+  return buildOfficePdf(parsed, fonts, title: title);
+});
 
 final officeToPdfConverterProvider = Provider<OfficeToPdfConverter>(
   (ref) => LocalOfficeToPdfConverter(),

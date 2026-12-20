@@ -157,11 +157,7 @@ class _DocumentViewerScreenState extends ConsumerState<DocumentViewerScreen> {
           'ScanIt cannot open this file type yet.',
         );
       }
-      final format = _format;
-      final filePath = path;
-      final parsed = await Isolate.run(
-        () => OfficeParser.parse(File(filePath).readAsBytesSync(), format),
-      );
+      final parsed = await parseOfficeFileInBackground(path, _format);
       if (!mounted) return;
       _setDocument(parsed);
       setState(() => _loading = false);
@@ -951,6 +947,14 @@ class _DocumentViewerScreenState extends ConsumerState<DocumentViewerScreen> {
     );
   }
 }
+
+/// Parses [path] in a background isolate. Top-level so the isolate closure
+/// captures only its arguments.
+Future<ParsedDocument> parseOfficeFileInBackground(
+  String path,
+  OfficeFormat format,
+) =>
+    Isolate.run(() => OfficeParser.parse(File(path).readAsBytesSync(), format));
 
 String _formatBytes(int bytes) {
   if (bytes < 1024) return '$bytes B';

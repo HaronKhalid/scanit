@@ -27,6 +27,7 @@ dependencies:
   bidi: ^2.0.13
   arabic_reshaper: ^0.0.1
   archive: ^4.7.1
+  crypto: ^3.0.6
   xml: ">=7.0.0 <7.2.0"
   sqflite: ^2.4.6
   path_provider: ^2.1.6
