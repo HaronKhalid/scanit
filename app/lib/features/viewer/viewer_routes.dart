@@ -1,5 +1,7 @@
 import 'package:go_router/go_router.dart';
 
+import 'document_viewer_screen.dart';
+
 /// Path constants for the office/document viewer feature.
 abstract final class ViewerRoutes {
   /// View a library document that was imported from an office/text file.
@@ -15,4 +17,15 @@ abstract final class ViewerRoutes {
 }
 
 /// Top-level routes owned by the office/document viewer feature.
-List<RouteBase> viewerRoutes() => const [];
+List<RouteBase> viewerRoutes() => [
+  GoRoute(
+    path: ViewerRoutes.document,
+    builder: (context, state) =>
+        DocumentViewerScreen(documentId: state.pathParameters['docId']),
+  ),
+  GoRoute(
+    path: ViewerRoutes.file,
+    builder: (context, state) =>
+        DocumentViewerScreen(filePath: state.uri.queryParameters['path']),
+  ),
+];

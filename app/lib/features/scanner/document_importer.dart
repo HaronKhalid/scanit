@@ -14,6 +14,8 @@ import 'package:uuid/uuid.dart';
 import '../../core/models/models.dart';
 import '../../core/storage/library_repository.dart';
 import '../../core/storage/vault_storage.dart';
+import '../viewer/office_import.dart';
+import '../viewer/office_model.dart';
 import '../enhancement/image_pipeline.dart';
 import 'batch_review_strip.dart';
 
@@ -50,7 +52,7 @@ class PlatformFilePickerAdapter implements LocalFilePickerAdapter {
   Future<List<String>> pickDocumentPaths() async {
     final files = await FilePicker.pickFiles(
       type: FileType.custom,
-      allowedExtensions: const ['pdf', 'jpg', 'jpeg', 'png', 'webp'],
+      allowedExtensions: ['jpg', 'jpeg', 'png', 'webp', ...kViewerExtensions],
     );
     return files
         .map((f) => f.path)
@@ -359,9 +361,13 @@ class DocumentImporter {
 
     final pdfPaths = <String>[];
     final imagePaths = <String>[];
+    final officePaths = <String>[];
     for (final path in paths) {
-      if (p.extension(path).toLowerCase() == '.pdf') {
+      final ext = p.extension(path).toLowerCase();
+      if (ext == '.pdf') {
         pdfPaths.add(path);
+      } else if (kOfficeExtensions.contains(ext.replaceAll('.', ''))) {
+        officePaths.add(path);
       } else {
         imagePaths.add(path);
       }
@@ -370,6 +376,10 @@ class DocumentImporter {
     final imported = <ScanDocument>[];
     for (final pdfPath in pdfPaths) {
       final doc = await importPdfFile(pdfPath, folderId: folderId);
+      if (doc != null) imported.add(doc);
+    }
+    for (final officePath in officePaths) {
+      final doc = await importOfficeFile(officePath, folderId: folderId);
       if (doc != null) imported.add(doc);
     }
     if (imagePaths.isNotEmpty) {
@@ -544,6 +554,52 @@ class DocumentImporter {
       updatedAt: now,
     );
     await _library.insertDocumentWithPages(doc, pages);
+    return doc;
+  }
+
+  /// Imports a Word/PowerPoint/Excel/OpenDocument/text file in its original
+  /// format. The file is shown by the in-app viewer; its text is cached for
+  /// library search and a preview thumbnail is generated.
+  Future<ScanDocument?> importOfficeFile(
+    String filePath, {
+    String? title,
+    String? folderId,
+  }) async {
+    final srcFile = File(filePath);
+    if (!srcFile.existsSync()) return null;
+    final ext = p.extension(filePath).toLowerCase().replaceAll('.', '');
+    final format = OfficeFormat.fromExtension(ext);
+    if (format == OfficeFormat.unknown || format == OfficeFormat.pdf) {
+      return null;
+    }
+
+    final docId = _uuid.v4();
+    final now = DateTime.now();
+    final rel = _vault.importedFileRelPath(docId, ext);
+    final stored = await _vault.copyFileAtomic(filePath, rel);
+    final size = await stored.length();
+
+    final summary = await summarizeOfficeFile(stored.path, format);
+    String? thumbRel;
+    if (summary.thumbnailJpeg != null) {
+      thumbRel = _vault.documentThumbnailRelPath(docId);
+      await _vault.writeBytesAtomic(thumbRel, summary.thumbnailJpeg!);
+    }
+
+    final doc = ScanDocument(
+      id: docId,
+      title: title ?? _cleanTitleFromPath(filePath),
+      folderId: folderId,
+      sourceType: DocumentSourceType.importedOffice,
+      importedPdfRelPath: rel,
+      pageCount: summary.unitCount,
+      byteSize: size,
+      thumbnailRelPath: thumbRel,
+      ocrTextCache: summary.searchText,
+      createdAt: now,
+      updatedAt: now,
+    );
+    await _library.insertDocumentWithPages(doc, const []);
     return doc;
   }
 

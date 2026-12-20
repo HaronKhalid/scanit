@@ -104,6 +104,10 @@ class VaultStorage {
 
   String importedPdfRelPath(String docId) => 'docs/$docId/source.pdf';
 
+  /// Original office/text file kept for the in-app viewer (`source.docx`).
+  String importedFileRelPath(String docId, String extension) =>
+      'docs/$docId/source.${extension.toLowerCase().replaceAll('.', '')}';
+
   String pageOcrJsonRelPath(String docId, String pageId) =>
       'docs/$docId/ocr/$pageId.json';
 

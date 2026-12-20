@@ -30,6 +30,16 @@ class LibraryRepository {
     );
   }
 
+  Future<void> updateFolder(Folder folder) async {
+    final db = await _dbHelper.database;
+    await db.update(
+      'folders',
+      _folderToRow(folder),
+      where: 'id = ?',
+      whereArgs: [folder.id],
+    );
+  }
+
   Future<List<Folder>> listFolders() async {
     final db = await _dbHelper.database;
     final rows = await db.query('folders', orderBy: 'name COLLATE NOCASE ASC');
