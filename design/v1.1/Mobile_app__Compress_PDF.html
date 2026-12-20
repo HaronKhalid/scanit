@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<title>Compress PDF</title>
+<script src="1a48718e-b5ca-4850-8e9f-a86f41ae0fb1"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+
+<style>
+body{margin:0}
+a{color:#2350E6;text-decoration:none}a:hover{color:#1A3BB0}
+</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 844px; overflow: hidden; box-sizing: border-box; background: #F4F6FA; font-family: Inter, sans-serif; color: #0E1526; padding: 12px 16px 24px; display: flex; flex-direction: column; gap: 16px">
+
+<header style="display: flex; align-items: center; gap: 8px; height: 52px; margin-left: -4px">
+<a href="M20-Tools.dc.html" aria-label="Back to tools" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; border-radius: 12px"><svg width="24" height="24" sc-camel-view-box="0 0 24 24" fill="none" stroke="#0E1526" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg></a>
+<h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 22px; font-weight: 600">Compress PDF</h1>
+</header>
+
+<div style="display: flex; align-items: center; gap: 12px; padding: 12px; background: #fff; border: 1px solid #E3E7EF; border-radius: 16px">
+<div aria-hidden="true" style="width: 44px; height: 56px; border-radius: 8px; background: #F4F6FA; border: 1px solid #E3E7EF; padding: 8px 6px; box-sizing: border-box; display: flex; flex-direction: column; gap: 4px"><div style="height: 3px; width: 60%; background: #9AA3B5"></div><div style="height: 3px; background: #C9D1E0"></div><div style="height: 10px; background: #E3E7EF; border: 1px solid #C9D1E0"></div><div style="height: 3px; background: #C9D1E0"></div></div>
+<div style="flex: 1; min-width: 0"><div style="font-weight: 600; font-size: 15px">Lecture notes – Physics</div><div style="font-size: 13px; color: #5F687C; margin-top: 3px">12 pages · 18.6 MB</div></div>
+<a href="M07-Files.dc.html" style="font-size: 14px; font-weight: 600; padding: 12px 4px">Change</a>
+</div>
+
+<div role="radiogroup" aria-label="Compression level" style="display: flex; flex-direction: column; gap: 10px">
+<sc-for list="{{ levels }}" as="l" hint-placeholder-count="3">
+<button sc-camel-on-click="{{ l.pick }}" role="radio" aria-checked="{{ l.on }}" style="display: flex; align-items: center; gap: 14px; padding: 14px 16px; text-align: left; background: {{ l.bg }}; border: {{ l.border }}; border-radius: 16px; font-family: Inter, sans-serif; color: #0E1526">
+<span style="width: 22px; height: 22px; flex: none; border-radius: 50%; border: 2px solid {{ l.ring }}; box-sizing: border-box; display: flex; align-items: center; justify-content: center"><span style="width: 10px; height: 10px; border-radius: 50%; background: {{ l.dot }}"></span></span>
+<span style="flex: 1; display: flex; flex-direction: column; gap: 3px"><span style="font-size: 15px; font-weight: 600">{{ l.name }}</span><span style="font-size: 13px; color: #5F687C">{{ l.note }}</span></span>
+<span style="font-family: 'Space Grotesk', sans-serif; font-size: 17px; font-weight: 600">{{ l.size }}</span>
+</button>
+</sc-for>
+</div>
+
+<div style="background: #fff; border: 1px solid #E3E7EF; border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; justify-content: space-between; font-size: 13px; color: #475069"><span>Before</span><span style="font-weight: 600; color: #0E1526">18.6 MB</span></div>
+<div style="height: 10px; border-radius: 5px; background: #C9D1E0"></div>
+<div style="display: flex; justify-content: space-between; font-size: 13px; color: #475069"><span>After</span><span style="font-weight: 600; color: #138A52">{{ chosen.size }} · {{ chosen.saved }} smaller</span></div>
+<div style="height: 10px; border-radius: 5px; background: #EEF1F6"><div style="height: 10px; border-radius: 5px; background: #2350E6; width: {{ chosen.pct }}"></div></div>
+</div>
+
+<div style="display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 14px; background: #fff; border: 1px solid #E3E7EF; border-radius: 16px">
+<span style="flex: 1; font-size: 15px">Convert to grayscale</span>
+<button sc-camel-on-click="{{ flipGray }}" role="switch" aria-checked="{{ grayOn }}" aria-label="Convert to grayscale" style="width: 48px; height: 28px; border: 0; padding: 3px; border-radius: 999px; background: {{ grayTrack }}; display: flex; justify-content: {{ graySide }}"><span style="width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25)"></span></button>
+</div>
+
+<a href="M10-DocDetail.dc.html" style="margin-top: auto; height: 54px; border-radius: 14px; background: #2350E6; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 16px; font-weight: 600">Compress PDF</a>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script="" data-props="{&quot;$preview&quot;:{&quot;width&quot;:390,&quot;height&quot;:844}}">
+class Component extends DCLogic {
+renderVals() {
+const s = this.state || {};
+const sel = s.sel ?? 'rec';
+const gray = s.gray ?? false;
+const defs = [
+{ id: 'light', name: 'Light', note: 'Best quality, small saving', size: '≈ 12 MB', saved: '35%', pct: '65%' },
+{ id: 'rec', name: 'Recommended', note: 'Sharp text, lighter images', size: '≈ 4.2 MB', saved: '77%', pct: '23%' },
+{ id: 'strong', name: 'Strong', note: 'Smallest file, lower image quality', size: '≈ 1.6 MB', saved: '91%', pct: '9%' },
+];
+return {
+levels: defs.map((d) => { const on = d.id === sel; return { ...d, on: on ? 'true' : 'false', bg: on ? '#E8EEFF' : '#fff', border: on ? '1.5px solid #2350E6' : '1px solid #E3E7EF', ring: on ? '#2350E6' : '#B8C2D6', dot: on ? '#2350E6' : 'transparent', pick: () => this.setState({ sel: d.id }) }; }),
+chosen: defs.find((d) => d.id === sel),
+grayOn: gray ? 'true' : 'false', grayTrack: gray ? '#2350E6' : '#C9D1E0', graySide: gray ? 'flex-end' : 'flex-start',
+flipGray: () => this.setState({ gray: !gray }),
+};
+}
+}
+</script>
+
+
+</body></html>

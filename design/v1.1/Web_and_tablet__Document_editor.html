@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<title>Document editor</title>
+<script src="af2279df-f998-45e9-8d24-be573b335d26"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+
+<style>
+body{margin:0}
+a{color:#2350E6;text-decoration:none}a:hover{color:#1A3BB0}
+.ln{height:6px;border-radius:3px;background:#C9D1E0}
+.lb{font-size:12px;font-weight:600;letter-spacing:1px;text-transform:uppercase;color:#5F687C}
+.ch{height:40px;padding:0 14px;border-radius:999px;border:1px solid #D5DBE7;background:#fff;color:#0E1526;font:600 13px Inter,sans-serif}
+.hd{position:absolute;width:10px;height:10px;background:#fff;border:2px solid #2350E6;border-radius:3px;box-sizing:border-box}
+</style>
+</helmet>
+<div style="width: 100%; min-height: 900px; box-sizing: border-box; background: #F4F6FA; font-family: Inter, sans-serif; color: #0E1526">
+<div style="max-width: 1440px; margin: 0 auto; box-sizing: border-box; padding: 16px clamp(12px, 2vw, 24px) 32px; display: flex; flex-direction: column; gap: 20px">
+
+<header style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 12px; background: #fff; border: 1px solid #E3E7EF; border-radius: 16px">
+<a href="W01-Dashboard.dc.html" aria-label="Back to dashboard" style="width: 44px; height: 44px; flex: none; border-radius: 12px; display: flex; align-items: center; justify-content: center; color: #0E1526"><svg width="22" height="22" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg></a>
+<div style="flex: 1 1 240px; min-width: 0; display: flex; align-items: center; gap: 12px">
+<input aria-label="File name" value="Rental agreement" style="flex: 0 1 280px; min-width: 0; height: 44px; padding: 0 12px; box-sizing: border-box; border: 1px solid transparent; border-radius: 12px; background: #F4F6FA; font: 600 18px 'Space Grotesk', sans-serif; color: #0E1526">
+<span style="display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: #138A52; white-space: nowrap"><svg width="18" height="18" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"></path></svg>Saved</span>
+</div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+<button aria-label="Undo" style="width: 44px; height: 44px; border: 0; border-radius: 12px; background: transparent"><svg width="20" height="20" sc-camel-view-box="0 0 24 24" fill="none" stroke="#475069" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"></path></svg></button>
+<button aria-label="Redo" style="width: 44px; height: 44px; border: 0; border-radius: 12px; background: transparent"><svg width="20" height="20" sc-camel-view-box="0 0 24 24" fill="none" stroke="#475069" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 14l5-5-5-5M20 9H10a6 6 0 0 0 0 12h3"></path></svg></button>
+<button style="display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 16px; border: 1.5px solid #D5DBE7; border-radius: 14px; background: #fff; color: #0E1526; font: 600 14px Inter, sans-serif"><svg width="18" height="18" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7M12 3v12M8 7l4-4 4 4"></path></svg>Share</button>
+<button style="display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 16px; border: 0; border-radius: 14px; background: #2350E6; color: #fff; font: 600 14px Inter, sans-serif"><svg width="18" height="18" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12M7 11l5 5 5-5M4 20h16"></path></svg>Download PDF</button>
+</div>
+</header>
+
+<div style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 20px">
+
+<nav aria-label="Pages" style="flex: 1 1 116px; min-width: 0; display: flex; flex-wrap: wrap; gap: 12px">
+<a href="W02-DocEditor.dc.html" aria-current="page" style="width: 96px; display: flex; flex-direction: column; align-items: center; gap: 6px; color: #1A3BB0; font-size: 13px; font-weight: 600"><span style="width: 96px; height: 124px; box-sizing: border-box; padding: 14px 10px; border-radius: 8px; background: #fff; border: 2px solid #2350E6; display: flex; flex-direction: column; gap: 6px"><span class="ln" style="width: 70%; height: 5px; background: #0E1526"></span><span class="ln" style="height: 4px"></span><span class="ln" style="height: 4px; background: #FFC9A6"></span><span class="ln" style="height: 4px; width: 80%"></span><span class="ln" style="height: 4px"></span><span style="margin-top: auto; width: 40%; height: 8px; border-bottom: 1.5px solid #0E1526"></span></span>1</a>
+<a href="W02-DocEditor.dc.html" style="width: 96px; display: flex; flex-direction: column; align-items: center; gap: 6px; color: #475069; font-size: 13px; font-weight: 600"><span style="width: 96px; height: 124px; box-sizing: border-box; padding: 14px 10px; border-radius: 8px; background: #fff; border: 1px solid #D5DBE7; display: flex; flex-direction: column; gap: 6px"><span class="ln" style="height: 4px"></span><span class="ln" style="height: 4px; width: 85%"></span><span class="ln" style="height: 4px"></span><span class="ln" style="height: 4px; width: 60%"></span><span class="ln" style="height: 4px"></span><span class="ln" style="height: 4px; width: 75%"></span></span>2</a>
+<a href="W02-DocEditor.dc.html" style="width: 96px; display: flex; flex-direction: column; align-items: center; gap: 6px; color: #475069; font-size: 13px; font-weight: 600"><span style="width: 96px; height: 124px; box-sizing: border-box; padding: 14px 10px; border-radius: 8px; background: #fff; border: 1px solid #D5DBE7; display: flex; flex-direction: column; gap: 6px"><span class="ln" style="height: 4px; width: 80%"></span><span class="ln" style="height: 4px"></span><span class="ln" style="height: 4px; width: 50%"></span><span style="margin-top: auto; display: flex; gap: 8px"><span style="flex: 1; height: 8px; border-bottom: 1.5px solid #0E1526"></span><span style="flex: 1; height: 8px; border-bottom: 1.5px solid #0E1526"></span></span></span>3</a>
+<button aria-label="Add page" style="width: 96px; height: 124px; border: 2px dashed #D5DBE7; border-radius: 8px; background: transparent; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: #2350E6; font: 600 13px Inter, sans-serif"><svg width="22" height="22" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Add page</button>
+</nav>
+
+<main style="flex: 999 1 480px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
+<div style="background: #E3E7EF; border-radius: 16px; padding: clamp(16px, 3vw, 32px); display: flex; justify-content: center">
+<article aria-label="Page 1 of Rental agreement" style="width: 100%; max-width: 600px; aspect-ratio: 210 / 297; box-sizing: border-box; padding: 8% 9%; background: #fff; border-radius: 4px; box-shadow: 0 10px 30px rgba(14,21,38,.12); display: flex; flex-direction: column; gap: clamp(6px, 1.6vw, 18px); overflow: hidden">
+<div style="font-family: 'Space Grotesk', sans-serif; font-size: clamp(13px, 2vw, 20px); font-weight: 700; letter-spacing: 1px; text-align: center">RESIDENTIAL RENTAL AGREEMENT</div>
+<div class="ln" style="width: 46%; align-self: center; height: 5px"></div>
+<div class="ln" style="margin-top: 4%"></div><div class="ln" style="width: 92%"></div><div class="ln"></div><div class="ln" style="width: 64%"></div>
+<div style="position: relative; padding: 4px 0; background: #FFD9C2; border-radius: 3px; display: flex; flex-direction: column; gap: 8px"><div class="ln" style="background: #B3856A"></div><div class="ln" style="width: 78%; background: #B3856A"></div></div>
+<div class="ln" style="width: 88%"></div><div class="ln"></div>
+<div style="align-self: flex-end; max-width: 62%; padding: 8px 10px; border: 1.5px dashed #2350E6; border-radius: 6px; background: #F5F7FF; font-size: 12px; line-height: 1.4; color: #1A3BB0">Deposit is 2 months rent, check clause 4</div>
+<div class="ln" style="width: 95%"></div><div class="ln" style="width: 70%"></div><div class="ln"></div><div class="ln" style="width: 82%"></div>
+<div style="margin-top: auto; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 16px">
+<div style="position: relative; width: 44%; min-width: 110px; padding: 6px; border: 1.5px solid #2350E6; box-sizing: border-box">
+<svg sc-camel-view-box="0 0 160 50" width="100%" height="44" aria-hidden="true"><path d="M6 36c10-4 16-26 24-24s-6 26 2 24 10-22 18-20-2 18 6 16 10-12 16-8 4 8 12 6 14-10 24-8 18 6 30 2" fill="none" stroke="#0E1526" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+<span class="hd" style="left: -6px; top: -6px"></span><span class="hd" style="right: -6px; top: -6px"></span><span class="hd" style="left: -6px; bottom: -6px"></span><span class="hd" style="right: -6px; bottom: -6px"></span>
+<div style="border-top: 1px solid #0E1526; margin-top: 2px; padding-top: 4px; font-size: 11px; color: #475069">Tenant: Ayesha Khan</div>
+</div>
+<div style="width: 36%; min-width: 90px"><div style="height: 44px; border-bottom: 1px solid #0E1526"></div><div style="padding-top: 4px; font-size: 11px; color: #475069">Landlord</div></div>
+</div>
+</article>
+</div>
+<div style="align-self: center; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px; padding: 4px; background: #fff; border: 1px solid #E3E7EF; border-radius: 14px">
+<button aria-label="Zoom out" style="width: 44px; height: 44px; border: 0; border-radius: 10px; background: transparent"><svg width="20" height="20" sc-camel-view-box="0 0 24 24" fill="none" stroke="#0E1526" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"></path></svg></button>
+<span style="min-width: 56px; text-align: center; font: 600 15px 'Space Grotesk', sans-serif">100%</span>
+<button aria-label="Zoom in" style="width: 44px; height: 44px; border: 0; border-radius: 10px; background: transparent"><svg width="20" height="20" sc-camel-view-box="0 0 24 24" fill="none" stroke="#0E1526" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></button>
+<span style="width: 1px; height: 24px; background: #E3E7EF"></span>
+<button style="height: 44px; padding: 0 12px; border: 0; border-radius: 10px; background: transparent; color: #2350E6; font: 600 14px Inter, sans-serif">Fit page</button>
+<span style="padding: 0 12px; font-size: 13px; color: #5F687C">Page 1 of 3</span>
+</div>
+</main>
+
+<aside aria-label="Tools" style="flex: 1 1 300px; min-width: 0; box-sizing: border-box; background: #fff; border: 1px solid #E3E7EF; border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 20px">
+<div role="tablist" aria-label="Editor mode" style="display: flex; gap: 4px; padding: 4px; border-radius: 14px; background: #F4F6FA">
+<sc-for list="{{ tabs }}" as="t" hint-placeholder-count="3">
+<button role="tab" aria-selected="{{ t.sel }}" sc-camel-on-click="{{ t.pick }}" style="flex: 1 1 0; min-width: 0; height: 40px; border: 0; border-radius: 10px; background: {{ t.bg }}; color: {{ t.color }}; box-shadow: {{ t.shadow }}; font: 600 14px Inter, sans-serif; white-space: nowrap">{{ t.label }}</button>
+</sc-for>
+</div>
+
+<sc-if value="{{ isEdit }}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-direction: column; gap: 20px">
+<div style="display: flex; flex-direction: column; gap: 10px"><span class="lb">Filter</span>
+<div style="display: flex; flex-wrap: wrap; gap: 8px"><button class="ch">Original</button><button class="ch" aria-pressed="true" style="background: #0E1526; color: #fff; border-color: #0E1526">Magic colour</button><button class="ch">Black and white</button><button class="ch">Greyscale</button><button class="ch">Lighten</button></div></div>
+<div style="display: flex; flex-direction: column; gap: 10px"><span class="lb">Page</span>
+<div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px">
+<button style="height: 44px; border: 1.5px solid #D5DBE7; border-radius: 14px; background: #fff; display: flex; align-items: center; justify-content: center; gap: 6px; color: #0E1526; font: 600 13px Inter, sans-serif"><svg width="18" height="18" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.3-5.7M4 4v5h5"></path></svg>Rotate left</button>
+<button style="height: 44px; border: 1.5px solid #D5DBE7; border-radius: 14px; background: #fff; display: flex; align-items: center; justify-content: center; gap: 6px; color: #0E1526; font: 600 13px Inter, sans-serif"><svg width="18" height="18" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"></path></svg>Rotate right</button>
+<button style="height: 44px; border: 1.5px solid #D5DBE7; border-radius: 14px; background: #fff; color: #0E1526; font: 600 13px Inter, sans-serif">Re-crop</button>
+<button style="height: 44px; border: 1.5px solid #D5DBE7; border-radius: 14px; background: #fff; color: #D33A2C; font: 600 13px Inter, sans-serif">Delete page</button>
+</div></div>
+<div style="display: flex; flex-direction: column; gap: 10px"><span class="lb">Annotate</span>
+<div style="display: flex; flex-wrap: wrap; gap: 8px"><button class="ch" aria-pressed="true" style="background: #E8EEFF; color: #1A3BB0; border-color: #E8EEFF">Highlight</button><button class="ch">Text box</button><button class="ch">Draw</button><button class="ch">Shape</button></div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px" role="radiogroup" aria-label="Annotation colour">
+<button role="radio" aria-checked="true" aria-label="Orange" style="width: 44px; height: 44px; border-radius: 50%; border: 3px solid #0E1526; background: #FFB27F"></button>
+<button role="radio" aria-checked="false" aria-label="Yellow" style="width: 44px; height: 44px; border-radius: 50%; border: 1px solid #D5DBE7; background: #FFE27A"></button>
+<button role="radio" aria-checked="false" aria-label="Green" style="width: 44px; height: 44px; border-radius: 50%; border: 1px solid #D5DBE7; background: #9BDDB8"></button>
+<button role="radio" aria-checked="false" aria-label="Blue" style="width: 44px; height: 44px; border-radius: 50%; border: 1px solid #D5DBE7; background: #A9BEFF"></button>
+<button role="radio" aria-checked="false" aria-label="Red" style="width: 44px; height: 44px; border-radius: 50%; border: 1px solid #D5DBE7; background: #F4A39B"></button>
+<button role="radio" aria-checked="false" aria-label="Ink" style="width: 44px; height: 44px; border-radius: 50%; border: 1px solid #D5DBE7; background: #0E1526"></button>
+</div></div>
+</div>
+</sc-if>
+
+<sc-if value="{{ isSign }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 12px"><span class="lb">My signatures</span>
+<button style="display: flex; align-items: center; gap: 12px; padding: 12px; border: 2px solid #2350E6; border-radius: 16px; background: #fff; text-align: left"><svg sc-camel-view-box="0 0 160 50" width="110" height="36" aria-hidden="true"><path d="M6 36c10-4 16-26 24-24s-6 26 2 24 10-22 18-20-2 18 6 16 10-12 16-8 4 8 12 6 14-10 24-8 18 6 30 2" fill="none" stroke="#0E1526" stroke-width="3" stroke-linecap="round"></path></svg><span style="font: 600 14px Inter, sans-serif; color: #0E1526">Full signature<span style="display: block; font-weight: 400; font-size: 12px; color: #5F687C">Placed on page 1</span></span></button>
+<button style="display: flex; align-items: center; gap: 12px; padding: 12px; border: 1px solid #E3E7EF; border-radius: 16px; background: #fff; text-align: left"><span style="width: 110px; font: italic 700 22px 'Space Grotesk', sans-serif; color: #0E1526">A.K.</span><span style="font: 600 14px Inter, sans-serif; color: #0E1526">Initials<span style="display: block; font-weight: 400; font-size: 12px; color: #5F687C">Drag onto a page</span></span></button>
+<a href="M18-Signature.dc.html" style="display: flex; align-items: center; justify-content: center; height: 48px; border-radius: 14px; background: #E8EEFF; color: #1A3BB0; font-size: 14px; font-weight: 600">Create new signature</a>
+<p style="margin: 0; font-size: 13px; line-height: 1.5; color: #5F687C">Signatures are stored on this device only.</p>
+</div>
+</sc-if>
+
+<sc-if value="{{ isText }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; justify-content: space-between; align-items: center"><span class="lb">Extracted text · page 1</span><span style="font-size: 12px; font-weight: 600; color: #138A52">98% confidence</span></div>
+<div style="max-height: 260px; overflow: auto; padding: 14px; border-radius: 12px; background: #F4F6FA; font-size: 13px; line-height: 1.6; color: #0E1526">RESIDENTIAL RENTAL AGREEMENT<br>This agreement is made on 1 December 2026 between the Landlord and Ayesha Khan (the Tenant) for the flat at 14 Elm Court, Unit 3B.<br>1. Term: twelve (12) months from 1 January 2027.<br>4. Deposit: two months rent, held in a protected scheme.</div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px">
+<button style="height: 44px; border: 1.5px solid #D5DBE7; border-radius: 14px; background: #fff; color: #0E1526; font: 600 13px Inter, sans-serif">Copy text</button>
+<button style="height: 44px; border: 0; border-radius: 14px; background: #2350E6; color: #fff; font: 600 13px Inter, sans-serif">Extract text</button>
+</div>
+<span style="font-size: 13px; color: #5F687C">Language: English · Export as TXT or Word</span>
+</div>
+</sc-if>
+</aside>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script="" data-props="{&quot;$preview&quot;:{&quot;width&quot;:1440,&quot;height&quot;:1130}}">
+class Component extends DCLogic {
+renderVals() {
+const tab = (this.state && this.state.tab) || "edit";
+const defs = [["edit", "Edit"], ["sign", "Sign"], ["text", "Text (OCR)"]];
+return {
+tabs: defs.map(([id, label]) => ({
+label,
+sel: id === tab ? "true" : "false",
+bg: id === tab ? "#FFFFFF" : "transparent",
+color: id === tab ? "#0E1526" : "#5F687C",
+shadow: id === tab ? "0 1px 3px rgba(14,21,38,.12)" : "none",
+pick: () => this.setState({ tab: id })
+})),
+isEdit: tab === "edit",
+isSign: tab === "sign",
+isText: tab === "text"
+};
+}
+}
+</script>
+
+
+</body></html>

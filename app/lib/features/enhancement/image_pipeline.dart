@@ -1778,7 +1778,69 @@ img.Image _applyFilterPreset(img.Image src, FilterPreset filter) {
       return _applyMagicDocument(src);
     case FilterPreset.bw:
       return _applySauvolaBw(src);
+    case FilterPreset.whiteboard:
+      return applyWhiteboardFilter(src);
   }
+}
+
+/// Whiteboard clean-up: estimates the (uneven) board illumination on a
+/// downscaled copy, divides it out so the board turns white, then boosts
+/// marker colours. Pure Dart and isolate-safe.
+img.Image applyWhiteboardFilter(img.Image src) {
+  final w = src.width;
+  final h = src.height;
+  if (w < 2 || h < 2) return src;
+  // 1. Background estimate at ~1/8 scale: max filter (removes strokes) then
+  //    blur (smooths lighting).
+  const scale = 8;
+  final sw = math.max(1, w ~/ scale);
+  final sh = math.max(1, h ~/ scale);
+  final small = Uint8List(sw * sh);
+  for (var y = 0; y < sh; y++) {
+    for (var x = 0; x < sw; x++) {
+      final p = src.getPixel(
+        math.min(w - 1, x * scale + scale ~/ 2),
+        math.min(h - 1, y * scale + scale ~/ 2),
+      );
+      small[y * sw + x] = (0.299 * p.r + 0.587 * p.g + 0.114 * p.b)
+          .round()
+          .clamp(0, 255);
+    }
+  }
+  final radius = math.max(2, math.min(sw, sh) ~/ 24);
+  final background = _boxBlur(_morphMax(small, sw, sh, radius), sw, sh, radius);
+
+  // 2. Normalise each pixel against the background and boost saturation.
+  final out = img.Image(width: w, height: h, numChannels: 3);
+  const saturation = 1.45;
+  for (var y = 0; y < h; y++) {
+    final by = math.min(sh - 1, y ~/ scale);
+    for (var x = 0; x < w; x++) {
+      final bx = math.min(sw - 1, x ~/ scale);
+      final bg = math.max(40, background[by * sw + bx]);
+      final gain = 245 / bg;
+      final p = src.getPixel(x, y);
+      var r = p.r * gain;
+      var g = p.g * gain;
+      var b = p.b * gain;
+      final lum = 0.299 * r + 0.587 * g + 0.114 * b;
+      r = lum + (r - lum) * saturation;
+      g = lum + (g - lum) * saturation;
+      b = lum + (b - lum) * saturation;
+      // Push near-white board to pure white, keep ink contrast.
+      if (lum > 215) {
+        r = g = b = 255;
+      }
+      out.setPixelRgb(
+        x,
+        y,
+        r.round().clamp(0, 255),
+        g.round().clamp(0, 255),
+        b.round().clamp(0, 255),
+      );
+    }
+  }
+  return out;
 }
 
 img.Image _applyGrayscale(img.Image src) {

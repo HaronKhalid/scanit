@@ -17,6 +17,18 @@ class AppLocalizationsUr extends AppLocalizations {
       '100% آف لائن · کوئی اکاؤنٹ نہیں · کوئی ٹریکر نہیں';
 
   @override
+  String get navHome => 'ہوم';
+
+  @override
+  String get navFiles => 'فائلیں';
+
+  @override
+  String get navTools => 'ٹولز';
+
+  @override
+  String get navMe => 'میں';
+
+  @override
   String get navLibrary => 'لائبریری';
 
   @override

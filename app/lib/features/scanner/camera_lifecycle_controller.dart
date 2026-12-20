@@ -327,7 +327,7 @@ class CameraLifecycleController extends ChangeNotifier
       _state = CameraLifecycleState.active;
       _resetInactivityWatchdog();
 
-      if (_autoEdgeEnabled) {
+      if (_autoEdgeEnabled || _frameTap != null) {
         await _startLumaStream();
       }
       notifyListeners();
@@ -358,7 +358,39 @@ class CameraLifecycleController extends ChangeNotifier
     }
   }
 
+  /// Optional consumer of raw luma frames (e.g. live QR decoding). While set,
+  /// frames go to it instead of the edge detector, at most every
+  /// [frameTapInterval] and only while [frameTapBusy] is false.
+  void Function(CameraFrameData frame)? _frameTap;
+  bool frameTapBusy = false;
+  Duration frameTapInterval = const Duration(milliseconds: 350);
+  DateTime? _lastFrameTapAt;
+
+  bool get hasFrameTap => _frameTap != null;
+
+  Future<void> setFrameTap(void Function(CameraFrameData frame)? tap) async {
+    _frameTap = tap;
+    frameTapBusy = false;
+    if (_state != CameraLifecycleState.active) return;
+    if (tap != null) {
+      await _startLumaStream();
+    } else if (!_autoEdgeEnabled) {
+      try {
+        await _session?.stopImageStream();
+      } catch (_) {}
+    }
+  }
+
+  bool _frameTapReady() {
+    if (_state != CameraLifecycleState.active || _isCapturing || frameTapBusy) {
+      return false;
+    }
+    final last = _lastFrameTapAt;
+    return last == null || _clock().difference(last) >= frameTapInterval;
+  }
+
   bool _canAcceptIncomingFrame() {
+    if (_frameTap != null) return _frameTapReady();
     if (_state != CameraLifecycleState.active ||
         !_autoEdgeEnabled ||
         _isCapturing ||
@@ -374,6 +406,16 @@ class CameraLifecycleController extends ChangeNotifier
   }
 
   void _handleIncomingFrame(CameraFrameData frame) {
+    final tap = _frameTap;
+    if (tap != null) {
+      if (!_frameTapReady()) {
+        _droppedFrameCount++;
+        return;
+      }
+      _lastFrameTapAt = _clock();
+      tap(frame);
+      return;
+    }
     if (_state != CameraLifecycleState.active ||
         !_autoEdgeEnabled ||
         _isCapturing) {
@@ -442,7 +484,7 @@ class CameraLifecycleController extends ChangeNotifier
     recordUserActivity();
     if (!enabled) {
       _edgeDetector.reset();
-      await _session?.stopImageStream();
+      if (_frameTap == null) await _session?.stopImageStream();
     } else if (_state == CameraLifecycleState.active) {
       await _startLumaStream();
     }

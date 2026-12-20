@@ -6,6 +6,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../core/models/models.dart';
 import '../../core/storage/library_repository.dart';
+import '../../core/storage/vault_storage.dart';
 import '../reader/pdf_search_service.dart';
 
 /// Immutable UI state for the ScanIt document library.
@@ -14,6 +15,7 @@ class LibraryState {
   const LibraryState({
     this.folders = const [],
     this.documents = const [],
+    this.allDocuments = const [],
     this.totalDocumentCount = 0,
     this.selectedFolderId,
     this.searchQuery = '',
@@ -25,6 +27,10 @@ class LibraryState {
 
   final List<Folder> folders;
   final List<ScanDocument> documents;
+
+  /// Every document in the library (ignores folder + search filters),
+  /// ordered by [sortOrder].
+  final List<ScanDocument> allDocuments;
   final int totalDocumentCount;
   final String? selectedFolderId;
   final String searchQuery;
@@ -34,6 +40,31 @@ class LibraryState {
   final String? activeDocumentId;
 
   bool get isSelectionMode => selectedDocumentIds.isNotEmpty;
+
+  /// Documents inside [folderId] (from [allDocuments]).
+  List<ScanDocument> documentsInFolder(String folderId) =>
+      allDocuments.where((d) => d.folderId == folderId).toList(growable: false);
+
+  /// Number of documents per folder id.
+  Map<String, int> get folderDocumentCounts {
+    final counts = <String, int>{};
+    for (final d in allDocuments) {
+      final id = d.folderId;
+      if (id != null) counts[id] = (counts[id] ?? 0) + 1;
+    }
+    return counts;
+  }
+
+  /// Total bytes of all documents.
+  int get totalBytes => allDocuments.fold(0, (sum, d) => sum + d.byteSize);
+
+  Folder? folderById(String? id) {
+    if (id == null) return null;
+    for (final f in folders) {
+      if (f.id == id) return f;
+    }
+    return null;
+  }
 
   ScanDocument? get activeDocument {
     if (documents.isEmpty) return null;
@@ -48,6 +79,7 @@ class LibraryState {
   LibraryState copyWith({
     List<Folder>? folders,
     List<ScanDocument>? documents,
+    List<ScanDocument>? allDocuments,
     int? totalDocumentCount,
     String? selectedFolderId,
     bool clearSelectedFolderId = false,
@@ -61,6 +93,7 @@ class LibraryState {
     return LibraryState(
       folders: folders ?? this.folders,
       documents: documents ?? this.documents,
+      allDocuments: allDocuments ?? this.allDocuments,
       totalDocumentCount: totalDocumentCount ?? this.totalDocumentCount,
       selectedFolderId: clearSelectedFolderId
           ? null
@@ -96,19 +129,14 @@ class LibraryController extends AsyncNotifier<LibraryState> {
     final repo = ref.read(libraryRepositoryProvider);
     final folders = await repo.listFolders();
     if (!ref.mounted) return base;
-    final folderDocs = await repo.listDocuments(
-      folderId: base.selectedFolderId,
-      sortOrder: base.sortOrder,
-    );
+    final allDocs = await repo.listDocuments(sortOrder: base.sortOrder);
     if (!ref.mounted) return base;
-
-    final int totalCount;
-    if (base.selectedFolderId == null) {
-      totalCount = folderDocs.length;
-    } else {
-      totalCount = (await repo.listDocuments()).length;
-      if (!ref.mounted) return base;
-    }
+    final folderDocs = base.selectedFolderId == null
+        ? allDocs
+        : allDocs
+              .where((d) => d.folderId == base.selectedFolderId)
+              .toList(growable: false);
+    final totalCount = allDocs.length;
 
     final normQuery = normalizeForSearch(base.searchQuery).trim();
     final filteredDocs = normQuery.isEmpty
@@ -135,6 +163,7 @@ class LibraryController extends AsyncNotifier<LibraryState> {
     return base.copyWith(
       folders: folders,
       documents: filteredDocs,
+      allDocuments: allDocs,
       totalDocumentCount: totalCount,
       selectedDocumentIds: prunedSelection,
       activeDocumentId: nextActiveId,
@@ -309,6 +338,141 @@ class LibraryController extends AsyncNotifier<LibraryState> {
     final next = await _fetchState(cleared);
     if (!ref.mounted) return;
     state = AsyncData(next);
+  }
+
+  /// Replaces the current multi-selection.
+  void selectDocuments(Set<String> documentIds) {
+    if (!ref.mounted) return;
+    final curr = state.asData?.value;
+    if (curr == null) return;
+    state = AsyncData(curr.copyWith(selectedDocumentIds: documentIds));
+  }
+
+  /// Moves several documents into [folderId] (null = no folder).
+  Future<void> moveDocuments(
+    Iterable<String> documentIds,
+    String? folderId,
+  ) async {
+    if (!ref.mounted) return;
+    final repo = ref.read(libraryRepositoryProvider);
+    for (final id in documentIds) {
+      await repo.moveDocumentToFolder(id, folderId);
+      if (!ref.mounted) return;
+    }
+    final cleared = _current.copyWith(selectedDocumentIds: const {});
+    final next = await _fetchState(cleared);
+    if (!ref.mounted) return;
+    state = AsyncData(next);
+  }
+
+  /// Changes a folder colour. The repository has no update-folder API, so the
+  /// row is re-inserted (REPLACE) and member documents are restored verbatim
+  /// (the foreign key would otherwise null their folder id).
+  Future<void> setFolderColor(String folderId, int colorHex) async {
+    if (!ref.mounted) return;
+    final repo = ref.read(libraryRepositoryProvider);
+    Folder? folder;
+    for (final f in await repo.listFolders()) {
+      if (f.id == folderId) folder = f;
+    }
+    if (folder == null || folder.colorHex == colorHex) return;
+    final members = await repo.listDocuments(folderId: folderId);
+    await repo.createFolder(
+      folder.copyWith(colorHex: colorHex, updatedAt: DateTime.now()),
+    );
+    for (final doc in members) {
+      final current = await repo.getDocument(doc.id);
+      if (current != null && current.folderId != folderId) {
+        await repo.updateDocument(current.copyWith(folderId: folderId));
+      }
+    }
+    if (!ref.mounted) return;
+    await refresh();
+  }
+
+  /// Creates an independent copy of a document (pages, images, PDF, OCR).
+  Future<ScanDocument?> duplicateDocument(String documentId) async {
+    if (!ref.mounted) return null;
+    final repo = ref.read(libraryRepositoryProvider);
+    final vault = ref.read(vaultStorageProvider);
+    final source = await repo.getDocument(documentId);
+    if (source == null) return null;
+    final pages = await repo.getPagesForDocument(documentId);
+    final newId = _uuid.v4();
+    final copied = <String, String>{};
+
+    Future<String> copyRel(String rel, String destRel) async {
+      if (rel.isEmpty) return rel;
+      final existing = copied[rel];
+      if (existing != null) return existing;
+      try {
+        final file = await vault.resolveFile(rel);
+        if (!file.existsSync()) return rel;
+        await vault.copyFileAtomic(file.path, destRel);
+        copied[rel] = destRel;
+        return destRel;
+      } catch (_) {
+        return rel;
+      }
+    }
+
+    final newPages = <ScanPage>[];
+    for (final page in pages) {
+      final pageId = _uuid.v4();
+      final original = await copyRel(
+        page.originalRelPath,
+        vault.originalPageRelPath(newId, pageId),
+      );
+      final processed = await copyRel(
+        page.processedRelPath,
+        vault.processedPageRelPath(newId, pageId),
+      );
+      final thumb = await copyRel(
+        page.thumbnailRelPath,
+        vault.pageThumbnailRelPath(newId, pageId),
+      );
+      final ocrRel = page.ocrJsonRelPath;
+      final ocr = ocrRel == null || ocrRel.isEmpty
+          ? ocrRel
+          : await copyRel(ocrRel, vault.pageOcrJsonRelPath(newId, pageId));
+      newPages.add(
+        page.copyWith(
+          id: pageId,
+          documentId: newId,
+          originalRelPath: original,
+          processedRelPath: processed,
+          thumbnailRelPath: thumb,
+          ocrJsonRelPath: ocr,
+        ),
+      );
+    }
+
+    String? pdfRel = source.importedPdfRelPath;
+    if (pdfRel != null && pdfRel.isNotEmpty) {
+      final ext = pdfRel.contains('.') ? pdfRel.split('.').last : 'pdf';
+      final dest = ext == 'pdf'
+          ? vault.importedPdfRelPath(newId)
+          : 'docs/$newId/source.$ext';
+      pdfRel = await copyRel(pdfRel, dest);
+    }
+    String? thumbRel = source.thumbnailRelPath;
+    if (thumbRel != null && thumbRel.isNotEmpty) {
+      thumbRel = await copyRel(thumbRel, vault.documentThumbnailRelPath(newId));
+    }
+
+    final now = DateTime.now();
+    final copy = source.copyWith(
+      id: newId,
+      title: '${source.title} (copy)',
+      importedPdfRelPath: pdfRel,
+      thumbnailRelPath: thumbRel,
+      createdAt: now,
+      updatedAt: now,
+    );
+    await repo.insertDocumentWithPages(copy, newPages);
+    if (!ref.mounted) return copy;
+    await refresh();
+    return copy;
   }
 }
 

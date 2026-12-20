@@ -16,6 +16,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get offlineBadge => '100% Offline · No Account · No Trackers';
 
   @override
+  String get navHome => 'Home';
+
+  @override
+  String get navFiles => 'Files';
+
+  @override
+  String get navTools => 'Tools';
+
+  @override
+  String get navMe => 'Me';
+
+  @override
   String get navLibrary => 'Library';
 
   @override

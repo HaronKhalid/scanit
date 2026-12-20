@@ -6,6 +6,7 @@ import 'scanit_tokens.dart';
 abstract final class ScanItTheme {
   static const String fontFamilyLatin = 'Inter';
   static const String fontFamilyUrdu = 'Noto Naskh Arabic';
+  static const String fontFamilyDisplay = 'Space Grotesk';
   static const List<String> fontFallback = [fontFamilyUrdu];
 
   static ThemeData light({bool isRtl = false}) =>
@@ -33,6 +34,7 @@ abstract final class ScanItTheme {
     required bool isRtl,
   }) {
     final primaryFont = isRtl ? fontFamilyUrdu : fontFamilyLatin;
+    final displayFont = isRtl ? fontFamilyUrdu : fontFamilyDisplay;
     final fallbackFonts = isRtl
         ? const [fontFamilyLatin]
         : const [fontFamilyUrdu];
@@ -74,7 +76,7 @@ abstract final class ScanItTheme {
 
     final textTheme = TextTheme(
       displayLarge: TextStyle(
-        fontFamily: primaryFont,
+        fontFamily: displayFont,
         fontFamilyFallback: fallbackFonts,
         fontSize: 32,
         height: 40 / 32,
@@ -83,7 +85,7 @@ abstract final class ScanItTheme {
         color: tokens.textPrimary,
       ),
       headlineMedium: TextStyle(
-        fontFamily: primaryFont,
+        fontFamily: displayFont,
         fontFamilyFallback: fallbackFonts,
         fontSize: 24,
         height: 32 / 24,
@@ -92,11 +94,11 @@ abstract final class ScanItTheme {
         color: tokens.textPrimary,
       ),
       titleLarge: TextStyle(
-        fontFamily: primaryFont,
+        fontFamily: displayFont,
         fontFamilyFallback: fallbackFonts,
-        fontSize: 20,
-        height: 28 / 20,
-        fontWeight: FontWeight.w600,
+        fontSize: 22,
+        height: 28 / 22,
+        fontWeight: FontWeight.w700,
         letterSpacing: 0,
         color: tokens.textPrimary,
       ),
@@ -186,7 +188,7 @@ abstract final class ScanItTheme {
         elevation: 0,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(ScanItTokens.radiusMd),
+          borderRadius: BorderRadius.circular(ScanItTokens.radiusCard),
           side: BorderSide(color: tokens.borderSubtle, width: 1),
         ),
       ),
@@ -207,7 +209,7 @@ abstract final class ScanItTheme {
           backgroundColor: tokens.brandPrimary,
           foregroundColor: tokens.onBrandPrimary,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(ScanItTokens.radiusMd),
+            borderRadius: BorderRadius.circular(ScanItTokens.radiusButton),
           ),
         ),
       ),
@@ -217,7 +219,7 @@ abstract final class ScanItTheme {
           foregroundColor: tokens.brandPrimary,
           side: BorderSide(color: tokens.borderStrong),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(ScanItTokens.radiusMd),
+            borderRadius: BorderRadius.circular(ScanItTokens.radiusButton),
           ),
         ),
       ),
@@ -230,9 +232,7 @@ abstract final class ScanItTheme {
       floatingActionButtonTheme: FloatingActionButtonThemeData(
         backgroundColor: tokens.brandPrimary,
         foregroundColor: tokens.onBrandPrimary,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(ScanItTokens.radiusLg),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
       ),
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: tokens.bgSurface,
@@ -266,19 +266,59 @@ abstract final class ScanItTheme {
           color: tokens.textSecondary,
         ),
       ),
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: tokens.bgSurface,
+        surfaceTintColor: Colors.transparent,
+        showDragHandle: true,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(ScanItTokens.radiusSheet),
+          ),
+        ),
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: tokens.bgSurface,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(ScanItTokens.radiusSheet),
+        ),
+      ),
+      chipTheme: ChipThemeData(
+        backgroundColor: tokens.bgSurface,
+        selectedColor: tokens.textPrimary,
+        side: BorderSide(color: tokens.borderStrong),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(ScanItTokens.radiusFull),
+        ),
+        labelStyle: textTheme.labelLarge,
+        secondaryLabelStyle: textTheme.labelLarge!.copyWith(
+          color: tokens.bgSurface,
+        ),
+        showCheckmark: false,
+      ),
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: tokens.textPrimary,
+        contentTextStyle: textTheme.bodyMedium!.copyWith(
+          color: tokens.textInverse,
+        ),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(ScanItTokens.radiusButton),
+        ),
+      ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: tokens.bgSurfaceElevated,
+        fillColor: tokens.bgSurface,
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(ScanItTokens.radiusMd),
-          borderSide: BorderSide(color: tokens.borderSubtle),
+          borderRadius: BorderRadius.circular(ScanItTokens.radiusButton),
+          borderSide: BorderSide(color: tokens.borderStrong),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(ScanItTokens.radiusMd),
-          borderSide: BorderSide(color: tokens.borderSubtle),
+          borderRadius: BorderRadius.circular(ScanItTokens.radiusButton),
+          borderSide: BorderSide(color: tokens.borderStrong),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(ScanItTokens.radiusMd),
+          borderRadius: BorderRadius.circular(ScanItTokens.radiusButton),
           borderSide: BorderSide(color: tokens.brandPrimary, width: 2),
         ),
       ),

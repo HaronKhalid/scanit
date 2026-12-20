@@ -4,7 +4,11 @@ import 'package:flutter/foundation.dart';
 enum DocumentSourceType {
   scan,
   importedPdf,
-  importedImage;
+  importedImage,
+
+  /// Word/PowerPoint/Excel/OpenDocument/text file kept in its original
+  /// format and shown in the in-app viewer.
+  importedOffice;
 
   static DocumentSourceType fromName(String? value) {
     return DocumentSourceType.values.firstWhere(

@@ -13,6 +13,8 @@ import '../../features/enhancement/crop_perspective_screen.dart';
 import '../../features/enhancement/enhance_filter_screen.dart';
 import '../../features/export/export_sheet.dart';
 import '../../features/export/pdf_export_service.dart';
+import '../../features/home/home_routes.dart';
+import '../../features/home/home_screen.dart';
 import '../../features/library/library_controller.dart';
 import '../../features/library/library_screen.dart';
 import '../../features/ocr/ocr_screen.dart';
@@ -20,6 +22,9 @@ import '../../features/reader/document_reader_screen.dart';
 import '../../features/scanner/document_importer.dart';
 import '../../features/scanner/scanner_screen.dart';
 import '../../features/settings/settings_screen.dart';
+import '../../features/tools/tools_routes.dart';
+import '../../features/tools/tools_screen.dart';
+import '../../features/viewer/viewer_routes.dart';
 import '../../l10n/app_localizations.dart';
 import '../models/models.dart';
 import '../storage/library_repository.dart';
@@ -27,10 +32,13 @@ import '../storage/settings_repository.dart';
 import '../storage/vault_storage.dart';
 import '../theme/scanit_tokens.dart';
 import '../widgets/adaptive_scaffold.dart';
+import '../widgets/scanit_ui.dart';
 import '../widgets/empty_state_view.dart';
 
 /// Canonical GoRouter path definitions for ScanIt.
 abstract final class ScanItRoutes {
+  static const String home = '/home';
+  static const String tools = '/tools';
   static const String library = '/library';
   static const String scanner = '/scanner';
   static const String crop = '/crop/:docId/:pageId';
@@ -311,45 +319,47 @@ final appRouterProvider = Provider<GoRouter>((ref) {
   }
 
   return GoRouter(
-    initialLocation: ScanItRoutes.library,
+    initialLocation: ScanItRoutes.home,
     routes: [
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) {
           final l10n = AppLocalizations.of(context);
           final destinations = [
             AdaptiveDestination(
-              label: l10n.navLibrary,
-              icon: Icons.folder_outlined,
-              selectedIcon: Icons.folder,
+              label: l10n.navHome,
+              iconPath: ScanItIcons.home,
+              route: ScanItRoutes.home,
+            ),
+            AdaptiveDestination(
+              label: l10n.navFiles,
+              iconPath: ScanItIcons.files,
               route: ScanItRoutes.library,
             ),
             AdaptiveDestination(
-              label: l10n.navSettings,
-              icon: Icons.settings_outlined,
-              selectedIcon: Icons.settings,
+              label: l10n.navTools,
+              iconPath: ScanItIcons.tools,
+              route: ScanItRoutes.tools,
+            ),
+            AdaptiveDestination(
+              label: l10n.navMe,
+              iconPath: ScanItIcons.me,
               route: ScanItRoutes.settings,
             ),
           ];
           return AdaptiveScaffold(
             selectedIndex: navigationShell.currentIndex,
             destinations: destinations,
-            onDestinationSelected: (idx) => navigationShell.goBranch(idx),
-            floatingActionButton: Semantics(
-              label: l10n.actionScanDocument,
-              button: true,
-              child: FloatingActionButton(
-                onPressed: () async {
-                  await context.push(ScanItRoutes.scanner);
-                  if (registry.libraryBuilder != null && ref.mounted) {
-                    await ref
-                        .read(libraryControllerProvider.notifier)
-                        .refresh();
-                  }
-                },
-                tooltip: l10n.actionScanDocument,
-                child: const Icon(Icons.document_scanner_outlined),
-              ),
+            onDestinationSelected: (idx) => navigationShell.goBranch(
+              idx,
+              initialLocation: idx == navigationShell.currentIndex,
             ),
+            scanLabel: l10n.navScanner,
+            onScanPressed: () async {
+              await context.push(ScanItRoutes.scanner);
+              if (registry.libraryBuilder != null && ref.mounted) {
+                await ref.read(libraryControllerProvider.notifier).refresh();
+              }
+            },
             body: navigationShell,
           );
         },
@@ -357,10 +367,26 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           StatefulShellBranch(
             routes: [
               GoRoute(
+                path: ScanItRoutes.home,
+                builder: (context, state) => const HomeScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
                 path: ScanItRoutes.library,
                 builder: (context, state) =>
                     registry.libraryBuilder?.call(context) ??
                     const _LibraryPlaceholderScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: ScanItRoutes.tools,
+                builder: (context, state) => const ToolsScreen(),
               ),
             ],
           ),
@@ -376,6 +402,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           ),
         ],
       ),
+      ...homeRoutes(),
+      ...toolsRoutes(),
+      ...viewerRoutes(),
       GoRoute(
         path: ScanItRoutes.scanner,
         onExit: refreshLibraryOnExit,

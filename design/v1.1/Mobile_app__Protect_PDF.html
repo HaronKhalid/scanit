@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<title>Protect PDF</title>
+<script src="8e74e285-4f80-49f6-be45-fc1185a88db0"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+
+<style>
+body{margin:0}
+a{color:#2350E6;text-decoration:none}a:hover{color:#1A3BB0}
+</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 844px; overflow: hidden; box-sizing: border-box; background: #F4F6FA; font-family: Inter, sans-serif; color: #0E1526; padding: 12px 16px 24px; display: flex; flex-direction: column; gap: 14px">
+
+<header style="display: flex; align-items: center; gap: 8px; height: 52px; margin-left: -4px">
+<a href="M20-Tools.dc.html" aria-label="Back to tools" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; border-radius: 12px"><svg width="24" height="24" sc-camel-view-box="0 0 24 24" fill="none" stroke="#0E1526" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg></a>
+<h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 22px; font-weight: 600">Protect PDF</h1>
+</header>
+
+<div style="display: flex; align-items: center; gap: 16px">
+<div aria-hidden="true" style="position: relative; width: 76px; height: 88px; flex: none">
+<div style="position: absolute; left: 0; top: 0; width: 60px; height: 78px; background: #fff; border: 1px solid #E3E7EF; border-radius: 8px; padding: 10px 8px; box-sizing: border-box; display: flex; flex-direction: column; gap: 5px"><div style="height: 4px; width: 60%; background: #9AA3B5"></div><div style="height: 14px; width: 18px; border-radius: 3px; background: #E3E7EF"></div><div style="height: 3px; background: #C9D1E0"></div><div style="height: 3px; background: #C9D1E0"></div></div>
+<div style="position: absolute; right: 0; bottom: 0; width: 40px; height: 40px; border-radius: 12px; background: #2350E6; display: flex; align-items: center; justify-content: center; box-shadow: 0 6px 14px rgba(35,80,230,.35)"><svg width="22" height="22" sc-camel-view-box="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"></path></svg></div>
+</div>
+<div><div style="font-weight: 600; font-size: 16px">Passport ID</div><div style="font-size: 13px; color: #5F687C; margin-top: 3px">2 pages · 0.9 MB</div><div style="font-size: 13px; color: #475069; margin-top: 6px; line-height: 1.4">Anyone opening this file will need the password.</div></div>
+</div>
+
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; color: #475069">Password
+<span style="position: relative; display: block">
+<input type="{{ pwType }}" value="Blue-river-42" style="width: 100%; height: 50px; border: 1.5px solid #2350E6; border-radius: 14px; padding: 0 52px 0 14px; font: 500 16px Inter, sans-serif; color: #0E1526; background: #fff; box-sizing: border-box">
+<button sc-camel-on-click="{{ toggleShow }}" aria-label="{{ showLabel }}" style="position: absolute; right: 3px; top: 3px; width: 44px; height: 44px; border: 0; background: transparent; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" sc-camel-view-box="0 0 24 24" fill="none" stroke="#5F687C" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"></path><circle cx="12" cy="12" r="3"></circle></svg></button>
+</span>
+</label>
+<div style="display: flex; flex-direction: column; gap: 6px; margin-top: -4px">
+<div aria-hidden="true" style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px"><span style="height: 4px; border-radius: 2px; background: #138A52"></span><span style="height: 4px; border-radius: 2px; background: #138A52"></span><span style="height: 4px; border-radius: 2px; background: #138A52"></span><span style="height: 4px; border-radius: 2px; background: #138A52"></span></div>
+<span style="font-size: 13px; color: #138A52; font-weight: 600">Strong password</span>
+</div>
+
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; color: #475069">Confirm password
+<input type="password" value="Blue-river-42" style="height: 50px; border: 1.5px solid #D5DBE7; border-radius: 14px; padding: 0 14px; font: 500 16px Inter, sans-serif; color: #0E1526; background: #fff; box-sizing: border-box">
+</label>
+
+<div style="background: #fff; border: 1px solid #E3E7EF; border-radius: 16px; padding: 0 14px">
+<sc-for list="{{ perms }}" as="p" hint-placeholder-count="2">
+<div style="display: flex; align-items: center; gap: 12px; height: 54px; border-top: {{ p.border }}">
+<span style="flex: 1; font-size: 15px">{{ p.label }}</span>
+<button sc-camel-on-click="{{ p.flip }}" role="switch" aria-checked="{{ p.on }}" aria-label="{{ p.label }}" style="width: 48px; height: 28px; border: 0; padding: 3px; border-radius: 999px; background: {{ p.track }}; display: flex; justify-content: {{ p.side }}"><span style="width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25)"></span></button>
+</div>
+</sc-for>
+</div>
+
+<div style="display: flex; gap: 10px; padding: 12px 14px; background: #FFF4EC; border-radius: 14px">
+<svg width="20" height="20" sc-camel-view-box="0 0 24 24" fill="none" stroke="#B84A0E" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" style="flex: none; margin-top: 1px" aria-hidden="true"><path d="M12 3 2 20h20z"></path><path d="M12 10v4M12 17h.01"></path></svg>
+<span style="font-size: 13px; line-height: 1.45; color: #6E2A00">We can't recover this password. Keep it somewhere safe before you protect the file.</span>
+</div>
+
+<a href="M10-DocDetail.dc.html" style="margin-top: auto; height: 54px; border-radius: 14px; background: #2350E6; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 16px; font-weight: 600">Protect PDF</a>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script="" data-props="{&quot;$preview&quot;:{&quot;width&quot;:390,&quot;height&quot;:844}}">
+class Component extends DCLogic {
+renderVals() {
+const s = this.state || {};
+const show = s.show ?? false;
+const pm = s.pm ?? { print: true, copy: false };
+const defs = [['print', 'Allow printing'], ['copy', 'Allow copying text']];
+return {
+pwType: show ? 'text' : 'password',
+showLabel: show ? 'Hide password' : 'Show password',
+toggleShow: () => this.setState({ show: !show }),
+perms: defs.map(([k, label], i) => ({ label, on: pm[k] ? 'true' : 'false', track: pm[k] ? '#2350E6' : '#C9D1E0', side: pm[k] ? 'flex-end' : 'flex-start', border: i ? '1px solid #E3E7EF' : '0', flip: () => this.setState({ pm: { ...pm, [k]: !pm[k] } }) })),
+};
+}
+}
+</script>
+
+
+</body></html>

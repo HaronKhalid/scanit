@@ -11,6 +11,10 @@ import 'package:scanit/core/storage/library_repository.dart';
 import 'package:scanit/core/storage/vault_storage.dart';
 import 'package:scanit/features/scanner/batch_review_strip.dart';
 import 'package:scanit/features/scanner/document_importer.dart';
+import 'package:scanit/features/viewer/open_document.dart';
+
+import '../viewer/office_fixtures.dart';
+
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 class _FakeGalleryPicker implements GalleryPickerAdapter {
@@ -194,6 +198,54 @@ void main() {
         expect(pages[i].thumbnailRelPath, isEmpty);
       }
     }
+  });
+
+  test('importFromFiles keeps office files in their original format', () async {
+    final docxPath = p.join(tempDir.path, 'Quarterly report.docx');
+    await File(docxPath).writeAsBytes(buildDocx());
+    final pptxPath = p.join(tempDir.path, 'Deck.pptx');
+    await File(pptxPath).writeAsBytes(buildPptx());
+    final importer = DocumentImporter(
+      vaultStorage: vault,
+      libraryRepository: repo,
+      filePicker: _FakeFilePicker([docxPath, pptxPath]),
+    );
+
+    final docs = await importer.importFromFiles();
+    expect(docs, hasLength(2));
+    final word = docs.firstWhere((d) => d.title == 'Quarterly report');
+    expect(word.sourceType, DocumentSourceType.importedOffice);
+    expect(word.importedPdfRelPath, endsWith('source.docx'));
+    expect(word.pageCount, 2);
+    expect(word.ocrTextCache, contains('Quarterly report'));
+    expect(word.thumbnailRelPath, isNotNull);
+    expect(
+      (await vault.resolveFile(word.thumbnailRelPath!)).existsSync(),
+      isTrue,
+    );
+    expect(isOfficeDocument(word), isTrue);
+
+    final deck = docs.firstWhere((d) => d.title == 'Deck');
+    expect(deck.pageCount, 2);
+    expect(deck.importedPdfRelPath, endsWith('source.pptx'));
+
+    final stored = await repo.getDocument(word.id);
+    expect(stored?.sourceType, DocumentSourceType.importedOffice);
+    expect(await repo.getPagesForDocument(word.id), isEmpty);
+  });
+
+  test('importOfficeFile rejects unknown and missing files', () async {
+    final importer = DocumentImporter(
+      vaultStorage: vault,
+      libraryRepository: repo,
+    );
+    final zip = p.join(tempDir.path, 'a.zip');
+    await File(zip).writeAsString('x');
+    expect(await importer.importOfficeFile(zip), isNull);
+    expect(
+      await importer.importOfficeFile(p.join(tempDir.path, 'no.docx')),
+      isNull,
+    );
   });
 
   test(

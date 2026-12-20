@@ -218,6 +218,47 @@ void main() {
       },
     );
 
+    for (final (label, ext) in [('JPG', '.jpg'), ('Text', '.txt')]) {
+      testWidgets('exports $label with a custom file name', (tester) async {
+        final shared = <File>[];
+        await tester.pumpWidget(
+          buildHarness(
+            child: ExportSheet(
+              documentId: 'doc1',
+              fontLoader: () async => fonts,
+              useIsolate: false,
+              shareHandler: (file, title) async => shared.add(file),
+            ),
+          ),
+        );
+        await _pumpIoUntil(
+          tester,
+          () => find.text('Export "Receipt 2026"').evaluate().isNotEmpty,
+        );
+        await tester.tap(find.text(label));
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.enterText(
+          find.byKey(const ValueKey('export-file-name')),
+          'My receipt',
+        );
+        await tester.tap(find.text('Share'));
+        await _pumpIoUntil(
+          tester,
+          () => find.textContaining('Saved to vault:').evaluate().isNotEmpty,
+        );
+        expect(shared, hasLength(1));
+        final file = shared.single;
+        expect(p.basename(file.path), startsWith('My_receipt_'));
+        expect(file.path, endsWith(ext));
+        final bytes = await tester.runAsync(() => file.readAsBytes());
+        if (ext == '.txt') {
+          expect(utf8.decode(bytes!), contains('Receipt'));
+        } else {
+          expect(bytes!.sublist(0, 2), [0xFF, 0xD8]);
+        }
+      });
+    }
+
     testWidgets('switches to DOCX format and saves valid OOXML ZIP to vault', (
       tester,
     ) async {

@@ -8,16 +8,17 @@ import 'package:scanit/core/storage/settings_repository.dart';
 import 'package:scanit/core/theme/scanit_theme.dart';
 import 'package:scanit/core/theme/scanit_tokens.dart';
 import 'package:scanit/core/widgets/adaptive_scaffold.dart';
+import 'package:scanit/core/widgets/scanit_ui.dart';
 import 'package:scanit/l10n/app_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   group('ScanItTheme & ScanItTokens', () {
     test('light and dark tokens match design-system specification', () {
-      expect(ScanItTokens.light.bgCanvas, const Color(0xFFF7F9FC));
-      expect(ScanItTokens.light.brandPrimary, const Color(0xFF0B6B63));
-      expect(ScanItTokens.dark.bgCanvas, const Color(0xFF0B1118));
-      expect(ScanItTokens.dark.brandPrimary, const Color(0xFF2DD4BF));
+      expect(ScanItTokens.light.bgCanvas, const Color(0xFFF4F6FA));
+      expect(ScanItTokens.light.brandPrimary, const Color(0xFF2350E6));
+      expect(ScanItTokens.dark.bgCanvas, const Color(0xFF0A0E17));
+      expect(ScanItTokens.dark.brandPrimary, const Color(0xFF7C9BFF));
 
       final lightTheme = ScanItTheme.light();
       final darkTheme = ScanItTheme.dark();
@@ -50,7 +51,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('ScanIt'), findsOneWidget);
-      expect(find.text('No documents yet'), findsOneWidget);
+      expect(find.text('Home'), findsOneWidget);
+      expect(find.text('Tools'), findsOneWidget);
 
       final element = tester.element(find.byType(Scaffold).first);
       expect(Directionality.of(element), TextDirection.ltr);
@@ -70,22 +72,31 @@ void main() {
       expect(Directionality.of(urElement), TextDirection.rtl);
       expect(AppLocalizations.of(urElement).localeName, 'ur');
       expect(find.text('اسکین اِٹ'), findsOneWidget);
+      expect(find.text('ہوم'), findsOneWidget);
     });
 
     testWidgets(
-      'AdaptiveScaffold uses NavigationBar on phone and NavigationRail on tablet',
+      'AdaptiveScaffold uses ScanItBottomBar on phone and NavigationRail on tablet',
       (tester) async {
         const destinations = [
           AdaptiveDestination(
-            label: 'Library',
-            icon: Icons.folder_outlined,
-            selectedIcon: Icons.folder,
+            label: 'Home',
+            iconPath: ScanItIcons.home,
+            route: '/home',
+          ),
+          AdaptiveDestination(
+            label: 'Files',
+            iconPath: ScanItIcons.files,
             route: '/library',
           ),
           AdaptiveDestination(
-            label: 'Settings',
-            icon: Icons.settings_outlined,
-            selectedIcon: Icons.settings,
+            label: 'Tools',
+            iconPath: ScanItIcons.tools,
+            route: '/tools',
+          ),
+          AdaptiveDestination(
+            label: 'Me',
+            iconPath: ScanItIcons.me,
             route: '/settings',
           ),
         ];
@@ -102,11 +113,19 @@ void main() {
               selectedIndex: 0,
               destinations: destinations,
               onDestinationSelected: (_) {},
+              onScanPressed: () {},
               body: const SizedBox.shrink(),
             ),
           ),
         );
-        expect(find.byType(NavigationBar), findsOneWidget);
+        expect(find.byType(ScanItBottomBar), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('scanit-scan-button')),
+          findsOneWidget,
+        );
+        for (final label in ['Home', 'Files', 'Tools', 'Me']) {
+          expect(find.text(label), findsOneWidget);
+        }
         expect(find.byType(NavigationRail), findsNothing);
 
         // Tablet width (800dp >= 600dp)
@@ -122,7 +141,7 @@ void main() {
           ),
         );
         expect(find.byType(NavigationRail), findsOneWidget);
-        expect(find.byType(NavigationBar), findsNothing);
+        expect(find.byType(ScanItBottomBar), findsNothing);
       },
     );
   });

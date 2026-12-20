@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<title>Search</title>
+<script src="6bec2359-3e0a-4631-8025-2e5236b736ff"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+
+<style>
+body{margin:0}
+a{color:#2350E6;text-decoration:none}a:hover{color:#1A3BB0}
+mark{background:#FFE8DA;color:#8A3300;border-radius:3px;padding:0 2px}
+</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 844px; overflow: hidden; box-sizing: border-box; background: #F4F6FA; font-family: Inter, sans-serif; color: #0E1526">
+<main style="padding: 12px 20px 0; display: flex; flex-direction: column">
+
+<div style="height: 48px; display: flex; align-items: center; gap: 6px">
+<a href="M06-Home.dc.html" aria-label="Back to Home" style="width: 44px; height: 44px; margin-left: -10px; flex: none; display: flex; align-items: center; justify-content: center"><svg width="24" height="24" sc-camel-view-box="0 0 24 24" fill="none" stroke="#0E1526" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg></a>
+<label style="flex: 1; min-width: 0; height: 48px; box-sizing: border-box; padding: 0 4px 0 14px; background: #fff; border: 2px solid #2350E6; border-radius: 14px; box-shadow: 0 0 0 4px #E8EEFF; display: flex; align-items: center; gap: 10px">
+<svg width="20" height="20" sc-camel-view-box="0 0 24 24" fill="none" stroke="#2350E6" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+<input type="search" aria-label="Search documents and text" value="invoice" autofocus="" style="flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font: 500 16px Inter, sans-serif; color: #0E1526">
+<button aria-label="Clear search" style="width: 40px; height: 40px; flex: none; border: 0; background: transparent; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="18" height="18" sc-camel-view-box="0 0 24 24" fill="none" stroke="#5F687C" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg></button>
+</label>
+</div>
+
+<section aria-labelledby="rs" style="margin-top: 20px">
+<h2 id="rs" style="margin: 0; font-size: 12px; line-height: 16px; font-weight: 600; letter-spacing: 1px; text-transform: uppercase; color: #2350E6">Recent searches</h2>
+<div style="margin-top: 10px; display: flex; gap: 8px; flex-wrap: nowrap; overflow: hidden">
+<button style="height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid #D5DBE7; background: #fff; display: flex; align-items: center; gap: 6px; font: 500 13px Inter, sans-serif; color: #0E1526; white-space: nowrap; cursor: pointer"><svg width="15" height="15" sc-camel-view-box="0 0 24 24" fill="none" stroke="#5F687C" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>rental</button>
+<button style="height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid #D5DBE7; background: #fff; display: flex; align-items: center; gap: 6px; font: 500 13px Inter, sans-serif; color: #0E1526; white-space: nowrap; cursor: pointer"><svg width="15" height="15" sc-camel-view-box="0 0 24 24" fill="none" stroke="#5F687C" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>passport</button>
+<button style="height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid #D5DBE7; background: #fff; display: flex; align-items: center; gap: 6px; font: 500 13px Inter, sans-serif; color: #0E1526; white-space: nowrap; cursor: pointer"><svg width="15" height="15" sc-camel-view-box="0 0 24 24" fill="none" stroke="#5F687C" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>tax 2026</button>
+</div>
+</section>
+
+<div role="group" aria-label="Filters" style="margin-top: 18px; display: flex; gap: 8px">
+<sc-for list="{{ filters }}" as="f" hint-placeholder-count="3">
+<button sc-camel-on-click="{{ f.pick }}" aria-pressed="{{ f.pressed }}" style="height: 36px; padding: 0 10px 0 14px; border-radius: 10px; border: 1px solid {{ f.border }}; background: {{ f.bg }}; color: {{ f.color }}; display: flex; align-items: center; gap: 4px; font: 600 13px Inter, sans-serif; cursor: pointer">{{ f.label }}<svg width="16" height="16" sc-camel-view-box="0 0 24 24" fill="none" stroke="{{ f.color }}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button>
+</sc-for>
+</div>
+
+<p style="margin: 18px 0 0; font-size: 13px; line-height: 20px; color: #475069"><strong style="color: #0E1526">5 results</strong> for “invoice” · names and page text</p>
+
+<ul style="list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px">
+<li><a href="M10-DocDetail.dc.html" style="display: flex; gap: 12px; padding: 10px 12px; background: #fff; border: 1px solid #E3E7EF; border-radius: 16px; color: #0E1526">
+<span style="width: 36px; height: 46px; flex: none; border-radius: 8px; background: #FBFCFE; border: 1px solid #E3E7EF; box-sizing: border-box; padding: 7px 6px; display: flex; flex-direction: column; gap: 4px"><span style="height: 3px; width: 70%; background: #8C96AB; border-radius: 2px"></span><span style="height: 3px; background: #C9D1E0; border-radius: 2px"></span><span style="height: 3px; background: #C9D1E0; border-radius: 2px"></span><span style="height: 3px; width: 50%; background: #C9D1E0; border-radius: 2px"></span></span>
+<span style="flex: 1; min-width: 0"><span style="display: block; font-weight: 600; font-size: 15px; line-height: 20px"><mark>Invoice</mark> #4821</span><span style="display: block; margin-top: 2px; font-size: 13px; line-height: 18px; color: #5F687C">Work · Dec 12 · 1 page</span></span>
+</a></li>
+<li><a href="M10-DocDetail.dc.html" style="display: flex; gap: 12px; padding: 10px 12px; background: #fff; border: 1px solid #E3E7EF; border-radius: 16px; color: #0E1526">
+<span style="width: 36px; height: 46px; flex: none; border-radius: 8px; background: #FBFCFE; border: 1px solid #E3E7EF; box-sizing: border-box; padding: 7px 6px; display: flex; flex-direction: column; gap: 4px"><span style="height: 3px; width: 70%; background: #8C96AB; border-radius: 2px"></span><span style="height: 3px; background: #C9D1E0; border-radius: 2px"></span><span style="height: 3px; background: #C9D1E0; border-radius: 2px"></span><span style="height: 3px; width: 50%; background: #C9D1E0; border-radius: 2px"></span></span>
+<span style="flex: 1; min-width: 0"><span style="display: block; font-weight: 600; font-size: 15px; line-height: 20px">Studio <mark>invoice</mark> – November</span><span style="display: block; margin-top: 2px; font-size: 13px; line-height: 18px; color: #5F687C">Work · Nov 30 · 2 pages</span></span>
+</a></li>
+<sc-for list="{{ ocr }}" as="o" hint-placeholder-count="3">
+<li><a href="M10-DocDetail.dc.html" style="display: flex; gap: 12px; padding: 10px 12px; background: #fff; border: 1px solid #E3E7EF; border-radius: 16px; color: #0E1526">
+<span style="width: 36px; height: 46px; flex: none; border-radius: 8px; background: #FBFCFE; border: 1px solid #E3E7EF; box-sizing: border-box; padding: 7px 6px; display: flex; flex-direction: column; gap: 4px"><span style="height: 3px; width: 70%; background: #8C96AB; border-radius: 2px"></span><span style="height: 3px; background: #C9D1E0; border-radius: 2px"></span><span style="height: 3px; background: #F26B1D; border-radius: 2px"></span><span style="height: 3px; width: 50%; background: #C9D1E0; border-radius: 2px"></span></span>
+<span style="flex: 1; min-width: 0">
+<span style="display: flex; align-items: center; justify-content: space-between; gap: 8px"><span style="font-weight: 600; font-size: 15px; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ o.name }}</span><span style="flex: none; padding: 1px 6px; border-radius: 6px; background: #E8EEFF; color: #1A3BB0; font-size: 11px; font-weight: 700; line-height: 16px">TEXT</span></span>
+<span style="display: block; margin-top: 2px; font-size: 13px; line-height: 18px; color: #5F687C">Found on page {{ o.page }}</span>
+<span style="display: block; margin-top: 6px; padding: 6px 8px; border-radius: 8px; background: #F4F6FA; font-size: 13px; line-height: 18px; color: #475069; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">“…{{ o.before }}<mark>invoice</mark>{{ o.after }}…”</span>
+</span>
+</a></li>
+</sc-for>
+</ul>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script="" data-props="{&quot;$preview&quot;:{&quot;width&quot;:390,&quot;height&quot;:844}}">
+class Component extends DCLogic {
+renderVals() {
+const on = (this.state && this.state.on) || {};
+const filters = ["Date", "Type", "Folder"].map(label => {
+const a = !!on[label];
+return { label, pressed: a ? "true" : "false", bg: a ? "#E8EEFF" : "#FFFFFF", color: a ? "#1A3BB0" : "#0E1526", border: a ? "#2350E6" : "#D5DBE7", pick: () => this.setState({ on: { ...on, [label]: !a } }) };
+});
+return {
+filters,
+ocr: [
+{ name: "Rental agreement", page: "2", before: "the monthly ", after: " total is due by the 5th" },
+{ name: "Tax receipt 2026", page: "3", before: "attach the original ", after: " to claim" },
+{ name: "Electricity bill Dec", page: "1", before: "", after: " no. 88213, due Jan 4" }
+]
+};
+}
+}
+</script>
+
+
+</body></html>

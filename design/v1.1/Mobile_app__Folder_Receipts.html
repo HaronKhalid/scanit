@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<title>Folder – Receipts</title>
+<script src="f8cbf875-6a9e-4d38-8740-9339bc3158aa"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+
+<style>
+body{margin:0}
+a{color:#2350E6;text-decoration:none}a:hover{color:#1A3BB0}
+input::placeholder{color:#5F687C}
+</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 844px; overflow: hidden; box-sizing: border-box; background: #F4F6FA; font-family: Inter, sans-serif; color: #0E1526">
+<main style="padding: 12px 20px 0; display: flex; flex-direction: column">
+
+<header style="height: 44px; display: flex; align-items: center; justify-content: space-between">
+<a href="M07-Files.dc.html" style="height: 44px; margin-left: -10px; padding: 0 10px 0 4px; display: flex; align-items: center; gap: 2px; font-size: 15px; font-weight: 600; color: #2350E6"><svg width="24" height="24" sc-camel-view-box="0 0 24 24" fill="none" stroke="#2350E6" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg>Files</a>
+<div style="display: flex; gap: 4px">
+<button aria-label="Select documents" style="width: 44px; height: 44px; border: 0; border-radius: 14px; background: transparent; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="22" height="22" sc-camel-view-box="0 0 24 24" fill="none" stroke="#0E1526" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"></rect><path d="m8 12 3 3 5-6"></path></svg></button>
+<button aria-label="Folder options" style="width: 44px; height: 44px; border: 0; border-radius: 14px; background: transparent; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="20" height="20" sc-camel-view-box="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.8" fill="#0E1526"></circle><circle cx="12" cy="12" r="1.8" fill="#0E1526"></circle><circle cx="19" cy="12" r="1.8" fill="#0E1526"></circle></svg></button>
+</div>
+</header>
+
+<div style="margin-top: 8px; display: flex; align-items: center; gap: 14px">
+<span style="width: 52px; height: 52px; flex: none; border-radius: 16px; background: #FFE8DA; display: flex; align-items: center; justify-content: center"><svg width="28" height="28" sc-camel-view-box="0 0 24 24" fill="#FFCBA8" stroke="#C2520F" stroke-width="1.75" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg></span>
+<div>
+<h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 28px; line-height: 32px; font-weight: 700; letter-spacing: -0.5px">Receipts</h1>
+<p style="margin: 2px 0 0; font-size: 13px; line-height: 18px; color: #5F687C">32 documents · 48 MB</p>
+</div>
+</div>
+
+<label style="margin-top: 16px; height: 48px; box-sizing: border-box; padding: 0 14px; background: #fff; border: 1px solid #D5DBE7; border-radius: 14px; display: flex; align-items: center; gap: 10px">
+<svg width="20" height="20" sc-camel-view-box="0 0 24 24" fill="none" stroke="#5F687C" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+<input type="search" aria-label="Search in Receipts" placeholder="Search in Receipts" style="flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font: 400 15px Inter, sans-serif; color: #0E1526">
+</label>
+
+<div style="margin-top: 16px; height: 20px; display: flex; align-items: center; justify-content: space-between">
+<span style="font-size: 12px; font-weight: 600; letter-spacing: 1px; text-transform: uppercase; color: #2350E6">December 2026</span>
+<button style="height: 44px; margin: -12px 0; border: 0; background: transparent; display: flex; align-items: center; gap: 4px; font: 600 13px Inter, sans-serif; color: #475069; cursor: pointer">Newest first<svg width="16" height="16" sc-camel-view-box="0 0 24 24" fill="none" stroke="#475069" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button>
+</div>
+
+<ul style="list-style: none; margin: 8px 0 0; padding: 0 4px 0 12px; background: #fff; border: 1px solid #E3E7EF; border-radius: 16px">
+<sc-for list="{{ rows }}" as="r" hint-placeholder-count="7">
+<li style="height: 72px; display: flex; align-items: center; gap: 12px; border-top: {{ r.line }}">
+<a href="M10-DocDetail.dc.html" style="flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; color: #0E1526">
+<span style="width: 40px; height: 52px; flex: none; border-radius: 8px; background: #FBFCFE; border: 1px solid #E3E7EF; box-sizing: border-box; padding: 7px 8px; display: flex; flex-direction: column; align-items: center; gap: 3px"><span style="height: 3px; width: 60%; background: #8C96AB; border-radius: 2px"></span><span style="height: 2px; width: 100%; background: #C9D1E0; border-radius: 1px"></span><span style="height: 2px; width: 100%; background: #C9D1E0; border-radius: 1px"></span><span style="height: 2px; width: 100%; background: #C9D1E0; border-radius: 1px"></span><span style="height: 1px; width: 100%; border-top: 1px dashed #C9D1E0; margin-top: 2px"></span><span style="height: 3px; width: 70%; background: #8C96AB; border-radius: 2px; align-self: flex-end"></span></span>
+<span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+<span style="font-weight: 600; font-size: 15px; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ r.name }}</span>
+<span style="font-size: 13px; line-height: 18px; color: #5F687C">{{ r.meta }}</span>
+</span>
+<span style="font-size: 13px; font-weight: 600; color: #475069; white-space: nowrap">{{ r.size }}</span>
+</a>
+<button aria-label="More options" style="width: 44px; height: 44px; flex: none; border: 0; background: transparent; border-radius: 12px; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="20" height="20" sc-camel-view-box="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.8" fill="#5F687C"></circle><circle cx="12" cy="12" r="1.8" fill="#5F687C"></circle><circle cx="12" cy="19" r="1.8" fill="#5F687C"></circle></svg></button>
+</li>
+</sc-for>
+</ul>
+</main>
+
+<a href="M12-Camera.dc.html" style="position: absolute; right: 20px; bottom: 32px; height: 56px; padding: 0 22px 0 18px; border-radius: 18px; background: #2350E6; color: #fff; display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 15px; box-shadow: 0 10px 24px rgba(35,80,230,.35)"><svg width="22" height="22" sc-camel-view-box="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M4 12h16"></path></svg>Scan into this folder</a>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script="" data-props="{&quot;$preview&quot;:{&quot;width&quot;:390,&quot;height&quot;:844}}">
+class Component extends DCLogic {
+renderVals() {
+const rows = [
+{ name: "Grocery – Imtiaz", meta: "Dec 18 · 1 page", size: "420 KB" },
+{ name: "Fuel – PSO", meta: "Dec 17 · 1 page", size: "310 KB" },
+{ name: "Electricity bill Dec", meta: "Dec 15 · 2 pages", size: "1.1 MB" },
+{ name: "Pharmacy receipt", meta: "Dec 12 · 1 page", size: "380 KB" },
+{ name: "Tax receipt 2026", meta: "Dec 10 · 4 pages", size: "2.4 MB" },
+{ name: "Internet bill Nov", meta: "Dec 4 · 1 page", size: "290 KB" },
+{ name: "Restaurant – Dinner", meta: "Dec 2 · 1 page", size: "260 KB" }
+];
+return { rows: rows.map((r, i) => ({ ...r, line: i === 0 ? "0" : "1px solid #E3E7EF" })) };
+}
+}
+</script>
+
+
+</body></html>

@@ -26,7 +26,10 @@ enum FilterPreset {
   bw,
   grayscale,
   color,
-  magic;
+  magic,
+
+  /// Whiteboard: evens out lighting to a white board and boosts marker ink.
+  whiteboard;
 
   static FilterPreset fromName(String? value) {
     return FilterPreset.values.firstWhere(
