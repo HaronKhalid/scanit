@@ -89,9 +89,11 @@ jobs:
               | head -c 60000 | while IFS= read -r line; do
                   echo "::error title=Failing test::${line}"
                 done
-            grep -nE '\[E\]| -[0-9]+: |Some tests failed|EXCEPTION CAUGHT|Expected:|Actual:' test-output.log \
-              | head -n 40 | while IFS= read -r line; do
-                  echo "::error title=Test log::${line}"
+            awk '/EXCEPTION CAUGHT/ { if (msg != "") print msg; msg = $0; n = 0; next }
+                 msg != "" && n < 40 { msg = msg "%0A" $0; n++ }
+                 END { if (msg != "") print msg }' test-output.log \
+              | head -n 5 | while IFS= read -r line; do
+                  echo "::error title=Test exception::${line}"
                 done
           fi
           exit "$status"
