@@ -352,6 +352,9 @@ void main() {
           case FilterPreset.magic:
             expect(paperPx.r, greaterThan(235));
             expect(inkPx.r, lessThan(60));
+          case FilterPreset.whiteboard:
+            expect(paperPx.r, greaterThan(235));
+            expect(stampPx.r - stampPx.b, greaterThan(100));
         }
       }
     });

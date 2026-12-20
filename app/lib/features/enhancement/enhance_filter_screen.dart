@@ -345,6 +345,7 @@ class _EnhanceFilterScreenState extends ConsumerState<EnhanceFilterScreen> {
         FilterPreset.grayscale => l10n.filterGrayscale,
         FilterPreset.color => l10n.filterColor,
         FilterPreset.magic => l10n.filterMagic,
+        FilterPreset.whiteboard => 'Whiteboard',
       };
 
   @override
@@ -539,6 +540,7 @@ class _EnhanceFilterScreenState extends ConsumerState<EnhanceFilterScreen> {
       FilterPreset.grayscale,
       FilterPreset.color,
       FilterPreset.magic,
+      FilterPreset.whiteboard,
     ];
 
     return Container(
