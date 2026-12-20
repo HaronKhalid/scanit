@@ -64,7 +64,7 @@ jobs:
       - name: Run full test suite
         working-directory: app
         run: |
-          set -uo pipefail
+          set +e -uo pipefail
           flutter test --reporter expanded 2>&1 | tee test-output.log
           status=${PIPESTATUS[0]}
           if [ "$status" -ne 0 ]; then
