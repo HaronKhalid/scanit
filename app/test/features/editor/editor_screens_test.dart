@@ -179,10 +179,10 @@ void main() {
           find.bySemanticsLabel('Signature drawing canvas'),
           findsOneWidget,
         );
-        expect(find.bySemanticsLabel('Teal pen color'), findsOneWidget);
+        expect(find.bySemanticsLabel('Cobalt pen color'), findsOneWidget);
 
         // Select Teal pen and Bold width
-        await tester.tap(find.bySemanticsLabel('Teal pen color'));
+        await tester.tap(find.bySemanticsLabel('Cobalt pen color'));
         await tester.tap(find.text('Bold'));
         await tester.pump();
 
@@ -212,7 +212,7 @@ void main() {
         await _pumpUntilAsync(
           tester,
           waitFor: find.text('Open Pad'),
-          waitUntilGone: find.text('Signature Pad'),
+          waitUntilGone: find.text('Add signature'),
           timeout: const Duration(seconds: 20),
         );
         await tester.pump(const Duration(milliseconds: 400));

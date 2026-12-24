@@ -16,6 +16,7 @@ import '../../core/models/models.dart';
 import '../../core/storage/library_repository.dart';
 import '../../core/storage/vault_storage.dart';
 import '../../core/theme/scanit_tokens.dart';
+import '../../core/widgets/scanit_ui.dart';
 import '../../core/utils/lru_memory_cache.dart';
 import '../../core/widgets/empty_state_view.dart';
 import '../../l10n/app_localizations.dart';
@@ -73,12 +74,12 @@ class _DocumentEditorScreenState extends ConsumerState<DocumentEditorScreen> {
   static const int _maxHistory = 25;
 
   static const List<int> _annotationColors = [
-    0xFFFACC15, // Yellow highlight
-    0xFF14B8A6, // Teal
-    0xFFF472B6, // Pink
-    0xFF0F172A, // Slate Black
-    0xFF1D4ED8, // Blue
-    0xFFB91C1C, // Red
+    0xFFFFD500, // Yellow
+    0xFFF26B1D, // Orange
+    0xFF3DBE7A, // Green
+    0xFF2350E6, // Cobalt
+    0xFF0E1526, // Ink black
+    0xFFD33A2C, // Red
   ];
 
   final LruMemoryCache<String, Uint8List> _imageCache = LruMemoryCache(
@@ -108,7 +109,7 @@ class _DocumentEditorScreenState extends ConsumerState<DocumentEditorScreen> {
   final Set<int> _selectedGridIndices = {};
 
   EditorAnnotationTool _activeTool = EditorAnnotationTool.select;
-  int _activeColorHex = 0xFF0B6B63;
+  int _activeColorHex = 0xFF2350E6;
   double _strokeWidth = 3.0;
   final double _fontSize = 16.0;
   String? _selectedAnnotationId;
@@ -1842,47 +1843,49 @@ class _DocumentEditorScreenState extends ConsumerState<DocumentEditorScreen> {
             child: Row(
               children: [
                 _ToolButton(
-                  icon: Icons.near_me_outlined,
+                  iconPath: 'M5 3l14 7-6 2-2 6z',
                   label: 'Select',
                   selected: _activeTool == EditorAnnotationTool.select,
                   onTap: () =>
                       setState(() => _activeTool = EditorAnnotationTool.select),
                 ),
                 _ToolButton(
-                  icon: Icons.highlight_outlined,
+                  iconPath: 'M15 4l5 5-9 9H6v-5zM4 21h8',
                   label: 'Highlight',
                   selected: _activeTool == EditorAnnotationTool.highlight,
                   onTap: () => setState(() {
                     _activeTool = EditorAnnotationTool.highlight;
-                    if (_activeColorHex == 0xFF0F172A) {
-                      _activeColorHex = 0xFFFACC15;
+                    if (_activeColorHex == 0xFF0E1526) {
+                      _activeColorHex = 0xFFFFD500;
                     }
                   }),
                 ),
                 _ToolButton(
-                  icon: Icons.draw_outlined,
-                  label: 'Ink',
+                  iconPath: 'M4 20l4-1 11-11-3-3L5 16zM14 6l3 3',
+                  label: 'Draw',
+                  semanticLabel: 'Ink',
                   selected: _activeTool == EditorAnnotationTool.ink,
                   onTap: () => setState(() {
                     _activeTool = EditorAnnotationTool.ink;
-                    if (_activeColorHex == 0xFFFACC15) {
-                      _activeColorHex = 0xFF0B6B63;
+                    if (_activeColorHex == 0xFFFFD500) {
+                      _activeColorHex = 0xFF2350E6;
                     }
                   }),
                 ),
                 _ToolButton(
-                  icon: Icons.text_fields,
-                  label: 'Text Box',
+                  iconPath: 'M5 6V4h14v2M12 4v16M9 20h6',
+                  label: 'Text',
+                  semanticLabel: 'Text Box',
                   selected: _activeTool == EditorAnnotationTool.text,
                   onTap: () => setState(() {
                     _activeTool = EditorAnnotationTool.text;
-                    if (_activeColorHex == 0xFFFACC15) {
-                      _activeColorHex = 0xFF0F172A;
+                    if (_activeColorHex == 0xFFFFD500) {
+                      _activeColorHex = 0xFF0E1526;
                     }
                   }),
                 ),
                 _ToolButton(
-                  icon: Icons.crop_square,
+                  iconPath: 'M4 5h16v14H4z',
                   label: 'Rectangle',
                   selected: _activeTool == EditorAnnotationTool.shapeRect,
                   onTap: () => setState(
@@ -1890,7 +1893,7 @@ class _DocumentEditorScreenState extends ConsumerState<DocumentEditorScreen> {
                   ),
                 ),
                 _ToolButton(
-                  icon: Icons.arrow_forward,
+                  iconPath: 'M5 12h14M13 6l6 6-6 6',
                   label: 'Arrow',
                   selected: _activeTool == EditorAnnotationTool.shapeArrow,
                   onTap: () => setState(
@@ -1898,13 +1901,13 @@ class _DocumentEditorScreenState extends ConsumerState<DocumentEditorScreen> {
                   ),
                 ),
                 _ToolButton(
-                  icon: Icons.history_edu_outlined,
+                  iconPath: 'M3 16c2-6 4-9 6-9 3 0-3 9 0 9 2 0 3-4 5-4 1 0 1 2 3 2M3 20h18',
                   label: 'Signature',
                   selected: _activeTool == EditorAnnotationTool.signature,
                   onTap: () => unawaited(_openSignaturePad()),
                 ),
                 _ToolButton(
-                  icon: Icons.branding_watermark_outlined,
+                  iconPath: 'M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z',
                   label: 'Watermark',
                   selected: _watermark.enabled,
                   onTap: () => unawaited(_openWatermarkSheet()),
@@ -1949,14 +1952,17 @@ class _DocumentEditorScreenState extends ConsumerState<DocumentEditorScreen> {
 
 class _ToolButton extends StatelessWidget {
   const _ToolButton({
-    required this.icon,
+    required this.iconPath,
     required this.label,
     required this.selected,
     required this.onTap,
+    this.semanticLabel,
   });
 
-  final IconData icon;
+  /// 24px stroke icon path from the v1.1 design.
+  final String iconPath;
   final String label;
+  final String? semanticLabel;
   final bool selected;
   final VoidCallback onTap;
 
@@ -1966,7 +1972,7 @@ class _ToolButton extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 4),
       child: Semantics(
-        label: '$label tool',
+        label: '${semanticLabel ?? label} tool',
         selected: selected,
         button: true,
         excludeSemantics: true,
@@ -1986,12 +1992,10 @@ class _ToolButton extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(
-                  icon,
-                  size: 20,
-                  color: selected
-                      ? tokens.onBrandPrimaryContainer
-                      : tokens.textPrimary,
+                StrokeIcon(
+                  iconPath,
+                  size: 22,
+                  color: selected ? tokens.brandPrimary : tokens.textSecondary,
                 ),
                 const SizedBox(height: 2),
                 Text(

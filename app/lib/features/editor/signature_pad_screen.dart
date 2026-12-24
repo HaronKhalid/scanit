@@ -4,12 +4,16 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../core/models/models.dart';
 import '../../core/storage/library_repository.dart';
 import '../../core/storage/vault_storage.dart';
 import '../../core/theme/scanit_tokens.dart';
+import 'signature_tools.dart';
+
+enum _SigMode { draw, type, scan }
 
 @immutable
 class _SignatureStroke {
@@ -35,16 +39,22 @@ class SignaturePadScreen extends ConsumerStatefulWidget {
 
 class _SignaturePadScreenState extends ConsumerState<SignaturePadScreen> {
   static const List<({String label, int hex})> _penColors = [
-    (label: 'Black', hex: 0xFF0F172A),
-    (label: 'Blue', hex: 0xFF1D4ED8),
-    (label: 'Teal', hex: 0xFF0B6B63),
+    (label: 'Ink black', hex: 0xFF0E1526),
+    (label: 'Cobalt', hex: 0xFF2350E6),
+    (label: 'Dark red', hex: 0xFF9E1F17),
   ];
 
   static const List<({String label, double width})> _strokeWidths = [
-    (label: 'Thin', width: 2.0),
-    (label: 'Medium', width: 4.0),
-    (label: 'Bold', width: 6.5),
+    (label: 'Fine', width: 2.0),
+    (label: 'Medium', width: 3.5),
+    (label: 'Bold', width: 5.5),
   ];
+
+  _SigMode _mode = _SigMode.draw;
+  final TextEditingController _typed = TextEditingController();
+  Uint8List? _scannedPng;
+  String? _scannedPath;
+  bool _processingScan = false;
 
   final List<_SignatureStroke> _strokes = [];
   List<Offset>? _activePoints;
@@ -62,6 +72,80 @@ class _SignaturePadScreenState extends ConsumerState<SignaturePadScreen> {
   void initState() {
     super.initState();
     unawaited(_loadSavedSignatures());
+  }
+
+  @override
+  void dispose() {
+    _typed.dispose();
+    super.dispose();
+  }
+
+  bool get _canSave => switch (_mode) {
+    _SigMode.draw => _strokes.isNotEmpty,
+    _SigMode.type => _typed.text.trim().isNotEmpty,
+    _SigMode.scan => _scannedPng != null,
+  };
+
+  TextStyle _typedStyle(double size) => TextStyle(
+    fontFamily: 'Space Grotesk',
+    fontStyle: FontStyle.italic,
+    fontWeight: FontWeight.w500,
+    fontSize: size,
+    letterSpacing: -0.5,
+    color: Color(_selectedColorHex),
+    fontFamilyFallback: const ['Noto Naskh Arabic'],
+  );
+
+  Future<Uint8List> _renderTypedPng() async {
+    final painter = TextPainter(
+      text: TextSpan(text: _typed.text.trim(), style: _typedStyle(96)),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    final w = (painter.width + 48).ceil();
+    final h = (painter.height + 32).ceil();
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    painter.paint(canvas, const Offset(24, 16));
+    final picture = recorder.endRecording();
+    final image = await picture.toImage(w, h);
+    try {
+      final data = await image.toByteData(format: ui.ImageByteFormat.png);
+      return data!.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+    } finally {
+      image.dispose();
+      picture.dispose();
+    }
+  }
+
+  Future<void> _pickScan(ImageSource source) async {
+    final picked = await ImagePicker().pickImage(
+      source: source,
+      maxWidth: 2000,
+    );
+    if (picked == null || !mounted) return;
+    _scannedPath = picked.path;
+    await _processScan();
+  }
+
+  Future<void> _processScan() async {
+    final path = _scannedPath;
+    if (path == null) return;
+    setState(() => _processingScan = true);
+    final png = await signatureFromPhotoFile(path, _selectedColorHex);
+    if (!mounted) return;
+    setState(() {
+      _scannedPng = png;
+      _processingScan = false;
+    });
+    if (png == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'No signature found. Sign on white paper and fill the photo.',
+          ),
+        ),
+      );
+    }
   }
 
   Future<void> _loadSavedSignatures() async {
@@ -190,10 +274,14 @@ class _SignaturePadScreenState extends ConsumerState<SignaturePadScreen> {
   }
 
   Future<void> _saveAndPlace() async {
-    if (_strokes.isEmpty || _isSaving) return;
+    if (!_canSave || _isSaving) return;
     setState(() => _isSaving = true);
     try {
-      final pngBytes = await _renderTransparentPng();
+      final pngBytes = switch (_mode) {
+        _SigMode.draw => await _renderTransparentPng(),
+        _SigMode.type => await _renderTypedPng(),
+        _SigMode.scan => _scannedPng!,
+      };
       final vault = ref.read(vaultStorageProvider);
       final repo = ref.read(libraryRepositoryProvider);
       final id = const Uuid().v4();
@@ -225,7 +313,7 @@ class _SignaturePadScreenState extends ConsumerState<SignaturePadScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Signature Pad'),
+        title: const Text('Add signature'),
         actions: [
           Semantics(
             label: 'Undo signature stroke',
@@ -253,88 +341,107 @@ class _SignaturePadScreenState extends ConsumerState<SignaturePadScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Drawing Canvas
-              Expanded(
-                flex: 3,
-                child: Semantics(
-                  label: 'Signature drawing canvas',
-                  container: true,
-                  child: ExcludeSemantics(
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: tokens.bgSurface,
-                        borderRadius: BorderRadius.circular(
-                          ScanItTokens.radiusMd,
+              SegmentedButton<_SigMode>(
+                key: const ValueKey('signature-mode'),
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(value: _SigMode.draw, label: Text('Draw')),
+                  ButtonSegment(value: _SigMode.type, label: Text('Type')),
+                  ButtonSegment(value: _SigMode.scan, label: Text('Scan')),
+                ],
+                selected: {_mode},
+                onSelectionChanged: (s) => setState(() => _mode = s.first),
+              ),
+              const SizedBox(height: ScanItTokens.spaceMd),
+              if (_mode == _SigMode.type)
+                Expanded(flex: 3, child: _typePanel(tokens))
+              else if (_mode == _SigMode.scan)
+                Expanded(flex: 3, child: _scanPanel(tokens))
+              else
+                // Drawing Canvas
+                Expanded(
+                  flex: 3,
+                  child: Semantics(
+                    label: 'Signature drawing canvas',
+                    container: true,
+                    child: ExcludeSemantics(
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: tokens.bgSurface,
+                          borderRadius: BorderRadius.circular(
+                            ScanItTokens.radiusMd,
+                          ),
+                          border: Border.all(color: tokens.borderSubtle),
                         ),
-                        border: Border.all(color: tokens.borderSubtle),
-                      ),
-                      clipBehavior: Clip.antiAlias,
-                      child: LayoutBuilder(
-                        builder: (context, constraints) {
-                          _canvasSize = Size(
-                            constraints.maxWidth,
-                            constraints.maxHeight,
-                          );
-                          return GestureDetector(
-                            onPanStart: (details) {
-                              setState(() {
-                                _activePoints = [details.localPosition];
-                              });
-                            },
-                            onPanUpdate: (details) {
-                              setState(() {
-                                _activePoints?.add(details.localPosition);
-                              });
-                            },
-                            onPanEnd: (_) {
-                              final pts = _activePoints;
-                              if (pts != null && pts.isNotEmpty) {
+                        clipBehavior: Clip.antiAlias,
+                        child: LayoutBuilder(
+                          builder: (context, constraints) {
+                            _canvasSize = Size(
+                              constraints.maxWidth,
+                              constraints.maxHeight,
+                            );
+                            return GestureDetector(
+                              onPanStart: (details) {
                                 setState(() {
-                                  _strokes.add(
-                                    _SignatureStroke(
-                                      points: List<Offset>.from(pts),
-                                      color: Color(_selectedColorHex),
-                                      strokeWidth: _selectedWidth,
-                                    ),
-                                  );
-                                  _activePoints = null;
+                                  _activePoints = [details.localPosition];
                                 });
-                              }
-                            },
-                            child: Stack(
-                              children: [
-                                Positioned.fill(
-                                  child: CustomPaint(
-                                    painter: _SignaturePadPainter(
-                                      strokes: _strokes,
-                                      activePoints: _activePoints,
-                                      activeColor: Color(_selectedColorHex),
-                                      activeWidth: _selectedWidth,
-                                      baselineColor: tokens.borderSubtle,
-                                    ),
-                                  ),
-                                ),
-                                if (!hasStrokes)
-                                  Center(
-                                    child: IgnorePointer(
-                                      child: Text(
-                                        'Sign here',
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .titleMedium
-                                            ?.copyWith(color: tokens.textMuted),
+                              },
+                              onPanUpdate: (details) {
+                                setState(() {
+                                  _activePoints?.add(details.localPosition);
+                                });
+                              },
+                              onPanEnd: (_) {
+                                final pts = _activePoints;
+                                if (pts != null && pts.isNotEmpty) {
+                                  setState(() {
+                                    _strokes.add(
+                                      _SignatureStroke(
+                                        points: List<Offset>.from(pts),
+                                        color: Color(_selectedColorHex),
+                                        strokeWidth: _selectedWidth,
+                                      ),
+                                    );
+                                    _activePoints = null;
+                                  });
+                                }
+                              },
+                              child: Stack(
+                                children: [
+                                  Positioned.fill(
+                                    child: CustomPaint(
+                                      painter: _SignaturePadPainter(
+                                        strokes: _strokes,
+                                        activePoints: _activePoints,
+                                        activeColor: Color(_selectedColorHex),
+                                        activeWidth: _selectedWidth,
+                                        baselineColor: tokens.borderSubtle,
                                       ),
                                     ),
                                   ),
-                              ],
-                            ),
-                          );
-                        },
+                                  if (!hasStrokes)
+                                    Center(
+                                      child: IgnorePointer(
+                                        child: Text(
+                                          'Sign here',
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .titleMedium
+                                              ?.copyWith(
+                                                color: tokens.textMuted,
+                                              ),
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
               const SizedBox(height: ScanItTokens.spaceMd),
 
               // Pen Color & Stroke Width Strip
@@ -366,9 +473,12 @@ class _SignaturePadScreenState extends ConsumerState<SignaturePadScreen> {
                               selected: _selectedColorHex == item.hex,
                               button: true,
                               child: InkResponse(
-                                onTap: () => setState(
-                                  () => _selectedColorHex = item.hex,
-                                ),
+                                onTap: () {
+                                  setState(() => _selectedColorHex = item.hex);
+                                  if (_mode == _SigMode.scan) {
+                                    unawaited(_processScan());
+                                  }
+                                },
                                 radius: 24,
                                 child: SizedBox(
                                   width: ScanItTokens.minTouchTarget,
@@ -470,7 +580,7 @@ class _SignaturePadScreenState extends ConsumerState<SignaturePadScreen> {
                     child: SizedBox(
                       height: ScanItTokens.minTouchTarget,
                       child: FilledButton(
-                        onPressed: _strokes.isNotEmpty && !_isSaving
+                        onPressed: _canSave && !_isSaving
                             ? _saveAndPlace
                             : null,
                         child: _isSaving
@@ -491,6 +601,93 @@ class _SignaturePadScreenState extends ConsumerState<SignaturePadScreen> {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _typePanel(ScanItTokens tokens) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TextField(
+          key: const ValueKey('signature-typed-name'),
+          controller: _typed,
+          textCapitalization: TextCapitalization.words,
+          onChanged: (_) => setState(() {}),
+          decoration: const InputDecoration(labelText: 'Your name'),
+        ),
+        const SizedBox(height: ScanItTokens.spaceMd),
+        Expanded(
+          child: Container(
+            alignment: Alignment.center,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(ScanItTokens.radiusMd),
+              border: Border.all(color: tokens.borderSubtle),
+            ),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                _typed.text.trim().isEmpty ? 'Your signature' : _typed.text,
+                style: _typedStyle(44).copyWith(
+                  color: _typed.text.trim().isEmpty
+                      ? tokens.textMuted
+                      : Color(_selectedColorHex),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _scanPanel(ScanItTokens tokens) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(ScanItTokens.radiusMd),
+        border: Border.all(color: tokens.borderSubtle),
+      ),
+      padding: const EdgeInsets.all(16),
+      child: _processingScan
+          ? const Center(child: CircularProgressIndicator())
+          : Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (_scannedPng != null)
+                  Expanded(
+                    child: Image.memory(_scannedPng!, fit: BoxFit.contain),
+                  )
+                else ...[
+                  Icon(Icons.draw_outlined, size: 40, color: tokens.textMuted),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Sign on white paper, then take a photo. The paper is '
+                    'removed automatically.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: tokens.textSecondary),
+                  ),
+                ],
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  alignment: WrapAlignment.center,
+                  children: [
+                    FilledButton.tonalIcon(
+                      onPressed: () => _pickScan(ImageSource.camera),
+                      icon: const Icon(Icons.photo_camera_outlined, size: 18),
+                      label: const Text('Take photo'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () => _pickScan(ImageSource.gallery),
+                      icon: const Icon(Icons.image_outlined, size: 18),
+                      label: const Text('Choose image'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
     );
   }
 }
