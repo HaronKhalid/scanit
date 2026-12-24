@@ -219,7 +219,15 @@ jobs:
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             commit_range="${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
           else
-            commit_range="HEAD"
+            # Check only the commits introduced by this push, so historical
+            # commits cannot permanently fail CI.
+            before="${{ github.event.before }}"
+            if [ -n "$before" ] && [ "$before" != "0000000000000000000000000000000000000000" ] \
+              && git cat-file -e "${before}^{commit}" 2>/dev/null; then
+              commit_range="${before}..${{ github.sha }}"
+            else
+              commit_range="${{ github.sha }}^!"
+            fi
           fi
 
           commit_count=0
