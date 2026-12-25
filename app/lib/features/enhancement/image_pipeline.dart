@@ -7,6 +7,7 @@ import 'package:image/image.dart' as img;
 import 'package:vector_math/vector_math_64.dart';
 
 import '../../core/models/enhancement_params.dart';
+import 'quad_line_detector.dart';
 
 /// Input pixel buffer format for [detectDocumentQuad].
 enum ImageBufferFormat { encoded, rgba8888, lumaY8 }
@@ -140,6 +141,11 @@ QuadPoints? _detectDocumentQuadSync(
 
   final w = plane.width;
   final h = plane.height;
+
+  // 0. Primary: line-based detector (robust to broken/faint edges, light
+  // backgrounds and pages touching the frame).
+  final byLines = detectQuadByLines(plane.data, w, h);
+  if (byLines != null) return byLines;
 
   // 1. Gaussian blur (5x5 separable) to suppress sensor noise & fine text.
   final blurred = _gaussianBlur5x5(plane.data, w, h);
@@ -1250,7 +1256,7 @@ ProcessedImageResult _processPageSync(ProcessPageRequest request) {
         current,
         width: newW,
         height: newH,
-        interpolation: img.Interpolation.linear,
+        interpolation: img.Interpolation.average,
       );
     }
   }
@@ -1611,64 +1617,207 @@ img.Image _rotateWithEdgeSafeWhiteFill(img.Image src, double angleDegrees) {
 }
 
 img.Image _removeShadows(img.Image src) {
+  // Even out uneven lighting without bleaching content: divide by a robust
+  // paper-brightness map, never clip below the paper level, and keep colour.
   final w = src.width;
   final h = src.height;
-
-  // Estimate smooth background illumination on a downscaled copy via
-  // morphological closing (dilate -> erode) + box blur so ink is suppressed.
-  const mapMaxDim = 180;
-  final scale = math.min(1.0, mapMaxDim / math.max(w, h));
-  final mw = math.max(8, (w * scale).round());
-  final mh = math.max(8, (h * scale).round());
-  final small = (mw == w && mh == h)
-      ? src.clone()
-      : img.copyResize(src, width: mw, height: mh);
-
-  final lum = Uint8List(mw * mh);
-  for (var y = 0; y < mh; y++) {
-    for (var x = 0; x < mw; x++) {
-      final p = small.getPixel(x, y);
-      lum[y * mw + x] = (0.299 * p.r + 0.587 * p.g + 0.114 * p.b).round().clamp(
-        1,
-        255,
+  final map = _paperIlluminationMap(src);
+  final out = img.Image(width: w, height: h, numChannels: 3);
+  for (var y = 0; y < h; y++) {
+    for (var x = 0; x < w; x++) {
+      final p = src.getPixel(x, y);
+      final r = p.r.toDouble(), g = p.g.toDouble(), b = p.b.toDouble();
+      final bg = math.max(24.0, map.sample(x, y));
+      // Paper maps to ~248; everything darker keeps its relative tone.
+      final gain = math.min(3.0, 248.0 / bg);
+      out.setPixelRgb(
+        x,
+        y,
+        (r * gain).round().clamp(0, 255),
+        (g * gain).round().clamp(0, 255),
+        (b * gain).round().clamp(0, 255),
       );
     }
   }
+  return out;
+}
 
-  final radius = math.max(3, math.min(mw, mh) ~/ 18);
-  final dilated = _morphMax(lum, mw, mh, radius);
-  final closed = _morphMin(dilated, mw, mh, math.max(2, radius ~/ 2));
-  final smoothIllum = _boxBlur(closed, mw, mh, math.max(2, radius ~/ 2));
+/// Low-resolution estimate of how bright the *paper* is across the page.
+class _IllumMap {
+  _IllumMap(this.data, this.gw, this.gh, this.w, this.h);
+  final Float64List data;
+  final int gw;
+  final int gh;
+  final int w;
+  final int h;
 
-  final out = img.Image(width: w, height: h, numChannels: 3);
-  for (var y = 0; y < h; y++) {
-    final fy = (y * (mh - 1)) / math.max(1, h - 1);
-    final y0 = fy.floor().clamp(0, mh - 1);
-    final y1 = math.min(y0 + 1, mh - 1);
-    final ty = fy - y0;
-    for (var x = 0; x < w; x++) {
-      final fx = (x * (mw - 1)) / math.max(1, w - 1);
-      final x0 = fx.floor().clamp(0, mw - 1);
-      final x1 = math.min(x0 + 1, mw - 1);
-      final tx = fx - x0;
+  /// Bilinear sample at full-resolution pixel (x, y).
+  double sample(int x, int y) {
+    final fx = ((x + 0.5) * gw / w - 0.5).clamp(0.0, gw - 1.0);
+    final fy = ((y + 0.5) * gh / h - 0.5).clamp(0.0, gh - 1.0);
+    final x0 = fx.floor(), y0 = fy.floor();
+    final x1 = math.min(x0 + 1, gw - 1), y1 = math.min(y0 + 1, gh - 1);
+    final tx = fx - x0, ty = fy - y0;
+    final a = data[y0 * gw + x0], b = data[y0 * gw + x1];
+    final c = data[y1 * gw + x0], d = data[y1 * gw + x1];
+    return (a + (b - a) * tx) + ((c + (d - c) * tx) - (a + (b - a) * tx)) * ty;
+  }
+}
 
-      final l00 = smoothIllum[y0 * mw + x0];
-      final l10 = smoothIllum[y0 * mw + x1];
-      final l01 = smoothIllum[y1 * mw + x0];
-      final l11 = smoothIllum[y1 * mw + x1];
-      final top = l00 + (l10 - l00) * tx;
-      final bottom = l01 + (l11 - l01) * tx;
-      final localIllum = math.max(8.0, top + (bottom - top) * ty);
+double _evalQuadratic(List<double> c, double x, double y) =>
+    c[0] + c[1] * x + c[2] * y + c[3] * x * x + c[4] * x * y + c[5] * y * y;
 
-      final p = src.getPixel(x, y);
-      final gain = 245.0 / localIllum;
-      final r = (p.r * gain).round().clamp(0, 255);
-      final g = (p.g * gain).round().clamp(0, 255);
-      final b = (p.b * gain).round().clamp(0, 255);
-      out.setPixelRgb(x, y, r, g, b);
+/// Least-squares fit of z = a + bx + cy + dx² + exy + fy² over included
+/// tiles; null when the system is degenerate.
+List<double>? _fitQuadraticSurface(
+  Float64List z,
+  int gw,
+  int gh,
+  List<bool> include,
+) {
+  final ata = List.generate(6, (_) => List<double>.filled(7, 0));
+  var n = 0;
+  for (var ty = 0; ty < gh; ty++) {
+    for (var tx = 0; tx < gw; tx++) {
+      final i = ty * gw + tx;
+      if (!include[i]) continue;
+      final x = tx / gw, y = ty / gh;
+      final f = [1.0, x, y, x * x, x * y, y * y];
+      for (var r = 0; r < 6; r++) {
+        for (var c = 0; c < 6; c++) {
+          ata[r][c] += f[r] * f[c];
+        }
+        ata[r][6] += f[r] * z[i];
+      }
+      n++;
     }
   }
-  return out;
+  if (n < 6) return null;
+  // Small ridge term keeps sparse grids stable.
+  for (var r = 1; r < 6; r++) {
+    ata[r][r] += 1e-3 * n;
+  }
+  // Gaussian elimination with partial pivoting.
+  for (var col = 0; col < 6; col++) {
+    var pivot = col;
+    for (var r = col + 1; r < 6; r++) {
+      if (ata[r][col].abs() > ata[pivot][col].abs()) pivot = r;
+    }
+    if (ata[pivot][col].abs() < 1e-9) return null;
+    final tmp = ata[col];
+    ata[col] = ata[pivot];
+    ata[pivot] = tmp;
+    for (var r = 0; r < 6; r++) {
+      if (r == col) continue;
+      final factor = ata[r][col] / ata[col][col];
+      for (var c = col; c < 7; c++) {
+        ata[r][c] -= factor * ata[col][c];
+      }
+    }
+  }
+  return [for (var r = 0; r < 6; r++) ata[r][6] / ata[r][r]];
+}
+
+/// Per-tile bright percentile (paper level) with tiles dominated by photos,
+/// coloured boxes or shadows replaced by their neighbourhood median so those
+/// regions are not boosted to white.
+_IllumMap _paperIlluminationMap(img.Image src) {
+  final w = src.width;
+  final h = src.height;
+  final tile = math.max(12, math.max(w, h) ~/ 36);
+  final gw = math.max(1, (w / tile).ceil());
+  final gh = math.max(1, (h / tile).ceil());
+  final raw = Float64List(gw * gh);
+  final hist = Int32List(256);
+  final step = math.max(1, tile ~/ 12);
+  for (var ty = 0; ty < gh; ty++) {
+    for (var tx = 0; tx < gw; tx++) {
+      hist.fillRange(0, 256, 0);
+      var n = 0;
+      final x0 = tx * tile, y0 = ty * tile;
+      final x1 = math.min(w, x0 + tile), y1 = math.min(h, y0 + tile);
+      for (var y = y0; y < y1; y += step) {
+        for (var x = x0; x < x1; x += step) {
+          final p = src.getPixel(x, y);
+          hist[(0.299 * p.r + 0.587 * p.g + 0.114 * p.b).round().clamp(
+            0,
+            255,
+          )]++;
+          n++;
+        }
+      }
+      // 90th percentile ≈ paper brightness even with dense text.
+      final target = (n * 0.90).ceil();
+      var acc = 0;
+      var v = 255;
+      for (var i = 0; i < 256; i++) {
+        acc += hist[i];
+        if (acc >= target) {
+          v = i;
+          break;
+        }
+      }
+      raw[ty * gw + tx] = v.toDouble();
+    }
+  }
+  // Paper lighting varies smoothly; photos, coloured boxes and dark areas do
+  // not follow it. Robustly fit a quadratic surface to the tile levels
+  // (re-fitting on paper-like tiles only) and replace tiles far below the
+  // surface with the surface value so such content is not bleached.
+  final fixed = Float64List.fromList(raw);
+  if (gw * gh >= 6) {
+    var include = List<bool>.filled(gw * gh, true);
+    List<double>? coef;
+    for (var iter = 0; iter < 4; iter++) {
+      coef = _fitQuadraticSurface(raw, gw, gh, include);
+      if (coef == null) break;
+      final next = List<bool>.filled(gw * gh, false);
+      var kept = 0;
+      for (var ty = 0; ty < gh; ty++) {
+        for (var tx = 0; tx < gw; tx++) {
+          final i = ty * gw + tx;
+          final fit = _evalQuadratic(coef, tx / gw, ty / gh);
+          if (raw[i] >= fit - 20) {
+            next[i] = true;
+            kept++;
+          }
+        }
+      }
+      if (kept < 6) break;
+      include = next;
+    }
+    if (coef != null) {
+      for (var ty = 0; ty < gh; ty++) {
+        for (var tx = 0; tx < gw; tx++) {
+          final i = ty * gw + tx;
+          final fit = _evalQuadratic(coef, tx / gw, ty / gh);
+          if (raw[i] < fit - 20) fixed[i] = math.max(fit, raw[i]);
+        }
+      }
+    }
+  }
+  // Two passes of 3x3 smoothing for gradual lighting.
+  var cur = fixed;
+  for (var pass = 0; pass < 2; pass++) {
+    final next = Float64List(gw * gh);
+    for (var ty = 0; ty < gh; ty++) {
+      for (var tx = 0; tx < gw; tx++) {
+        var sum = 0.0;
+        var n = 0;
+        for (var dy = -1; dy <= 1; dy++) {
+          for (var dx = -1; dx <= 1; dx++) {
+            final yy = ty + dy, xx = tx + dx;
+            if (yy < 0 || yy >= gh || xx < 0 || xx >= gw) continue;
+            sum += cur[yy * gw + xx];
+            n++;
+          }
+        }
+        next[ty * gw + tx] = sum / n;
+      }
+    }
+    cur = next;
+  }
+  return _IllumMap(cur, gw, gh, w, h);
 }
 
 Uint8List _morphMax(Uint8List src, int w, int h, int radius) {
@@ -1695,37 +1844,6 @@ Uint8List _morphMax(Uint8List src, int w, int h, int radius) {
       for (var yy = yStart; yy <= yEnd; yy++) {
         final v = tmp[yy * w + x];
         if (v > m) m = v;
-      }
-      dst[y * w + x] = m;
-    }
-  }
-  return dst;
-}
-
-Uint8List _morphMin(Uint8List src, int w, int h, int radius) {
-  final tmp = Uint8List(w * h);
-  final dst = Uint8List(w * h);
-  for (var y = 0; y < h; y++) {
-    final row = y * w;
-    for (var x = 0; x < w; x++) {
-      var m = 255;
-      final xStart = math.max(0, x - radius);
-      final xEnd = math.min(w - 1, x + radius);
-      for (var xx = xStart; xx <= xEnd; xx++) {
-        final v = src[row + xx];
-        if (v < m) m = v;
-      }
-      tmp[row + x] = m;
-    }
-  }
-  for (var y = 0; y < h; y++) {
-    final yStart = math.max(0, y - radius);
-    final yEnd = math.min(h - 1, y + radius);
-    for (var x = 0; x < w; x++) {
-      var m = 255;
-      for (var yy = yStart; yy <= yEnd; yy++) {
-        final v = tmp[yy * w + x];
-        if (v < m) m = v;
       }
       dst[y * w + x] = m;
     }
@@ -1941,17 +2059,20 @@ double _sCurve(double x, double gain) {
 }
 
 img.Image _applyMagicDocument(img.Image src) {
+  // Clean, readable pages that keep detail: gentle black point, paper to
+  // white with a soft shoulder (no hard clip of light greys), mid-tones
+  // slightly deepened for text contrast, colour kept, and noise-aware
+  // sharpening.
   final w = src.width;
   final h = src.height;
   final histL = Int32List(256);
+  final lum = Uint8List(w * h);
   for (var y = 0; y < h; y++) {
     for (var x = 0; x < w; x++) {
       final p = src.getPixel(x, y);
-      final lum = (0.299 * p.r + 0.587 * p.g + 0.114 * p.b).round().clamp(
-        0,
-        255,
-      );
-      histL[lum]++;
+      final l = (0.299 * p.r + 0.587 * p.g + 0.114 * p.b).round().clamp(0, 255);
+      lum[y * w + x] = l;
+      histL[l]++;
     }
   }
   final total = w * h;
@@ -1965,62 +2086,101 @@ img.Image _applyMagicDocument(img.Image src) {
     return 255;
   }
 
-  final p3 = lumPercentile(0.03);
-  final p88 = lumPercentile(0.88);
-  final double blackPt;
-  final double whitePt;
-  if (p88 - p3 < 24 || p3 >= 175) {
-    blackPt = 0.0;
-    whitePt = p88 >= 180 ? math.max(200.0, p88.toDouble()) : 255.0;
-  } else {
-    blackPt = p3.toDouble();
-    whitePt = p88.toDouble();
-  }
-  final invRange = 255.0 / math.max(1.0, whitePt - blackPt);
+  // Paper level: bright mode of the page (works after shadow removal too).
+  final paper = math.max(150, lumPercentile(0.80)).toDouble();
+  // Only pull blacks down when the darkest ink is clearly greyish.
+  final black = math.min(70, lumPercentile(0.005)).toDouble() * 0.6;
+  final range = math.max(40.0, paper - black);
 
-  // First pass: paper-whitening & contrast stretch.
-  final stretched = img.Image(width: w, height: h, numChannels: 3);
+  final toned = img.Image(width: w, height: h, numChannels: 3);
+  final toneLut = Uint8List(256);
+  for (var v = 0; v < 256; v++) {
+    final t = ((v - black) / range).clamp(0.0, 1.2);
+    // Mid-tone deepening for crisper text.
+    var o = t <= 1.0 ? math.pow(t, 1.18).toDouble() : 1.0;
+    // Soft shoulder: near-paper tones roll smoothly into white.
+    if (t > 0.86) {
+      final k = ((t - 0.86) / 0.14).clamp(0.0, 1.0);
+      o = o + (1.0 - o) * (k * k * (3 - 2 * k));
+    }
+    toneLut[v] = (o * 255).round().clamp(0, 255);
+  }
   for (var y = 0; y < h; y++) {
     for (var x = 0; x < w; x++) {
       final p = src.getPixel(x, y);
-      final r = _magicChannel(p.r.toDouble(), blackPt, invRange);
-      final g = _magicChannel(p.g.toDouble(), blackPt, invRange);
-      final b = _magicChannel(p.b.toDouble(), blackPt, invRange);
-      stretched.setPixelRgb(x, y, r, g, b);
+      final l = lum[y * w + x];
+      final nl = toneLut[l];
+      if (l < 2) {
+        toned.setPixelRgb(x, y, nl, nl, nl);
+        continue;
+      }
+      // Scale colour by the luminance change, with a small saturation lift.
+      final gain = nl / l;
+      double ch(num c) {
+        final scaled = c * gain;
+        return nl + (scaled - nl) * 1.12;
+      }
+
+      toned.setPixelRgb(
+        x,
+        y,
+        ch(p.r).round().clamp(0, 255),
+        ch(p.g).round().clamp(0, 255),
+        ch(p.b).round().clamp(0, 255),
+      );
     }
   }
+  return _unsharpLuma(toned, amount: 0.55, threshold: 6);
+}
 
-  // Second pass: crisp unsharp mask on ink edges.
-  final out = img.Image.from(stretched);
-  const amount = 0.45;
+/// Unsharp mask on a 3x3 Gaussian; differences below [threshold] (noise,
+/// JPEG grain) are left alone so only real edges get crisper.
+img.Image _unsharpLuma(
+  img.Image src, {
+  double amount = 0.5,
+  int threshold = 5,
+}) {
+  final w = src.width;
+  final h = src.height;
+  if (w < 3 || h < 3) return src;
+  final out = img.Image.from(src);
   for (var y = 1; y < h - 1; y++) {
     for (var x = 1; x < w - 1; x++) {
-      final c = stretched.getPixel(x, y);
-      final n = stretched.getPixel(x, y - 1);
-      final s = stretched.getPixel(x, y + 1);
-      final e = stretched.getPixel(x + 1, y);
-      final wPx = stretched.getPixel(x - 1, y);
+      final c = src.getPixel(x, y);
+      double blurOf(int ch) {
+        double v(int xx, int yy) {
+          final p = src.getPixel(xx, yy);
+          return ch == 0
+              ? p.r.toDouble()
+              : (ch == 1 ? p.g.toDouble() : p.b.toDouble());
+        }
 
-      final blurR = (n.r + s.r + e.r + wPx.r + c.r) * 0.2;
-      final blurG = (n.g + s.g + e.g + wPx.g + c.g) * 0.2;
-      final blurB = (n.b + s.b + e.b + wPx.b + c.b) * 0.2;
+        return (v(x - 1, y - 1) +
+                2 * v(x, y - 1) +
+                v(x + 1, y - 1) +
+                2 * v(x - 1, y) +
+                4 * v(x, y) +
+                2 * v(x + 1, y) +
+                v(x - 1, y + 1) +
+                2 * v(x, y + 1) +
+                v(x + 1, y + 1)) /
+            16.0;
+      }
 
-      final sharpR = (c.r + (c.r - blurR) * amount).round().clamp(0, 255);
-      final sharpG = (c.g + (c.g - blurG) * amount).round().clamp(0, 255);
-      final sharpB = (c.b + (c.b - blurB) * amount).round().clamp(0, 255);
-      out.setPixelRgb(x, y, sharpR, sharpG, sharpB);
+      final br = blurOf(0), bg = blurOf(1), bb = blurOf(2);
+      final dr = c.r - br, dg = c.g - bg, db = c.b - bb;
+      final strength = (0.299 * dr + 0.587 * dg + 0.114 * db).abs();
+      if (strength < threshold) continue;
+      out.setPixelRgb(
+        x,
+        y,
+        (c.r + dr * amount).round().clamp(0, 255),
+        (c.g + dg * amount).round().clamp(0, 255),
+        (c.b + db * amount).round().clamp(0, 255),
+      );
     }
   }
   return out;
-}
-
-int _magicChannel(double v, double blackPt, double invRange) {
-  final norm = ((v - blackPt) * invRange / 255.0).clamp(0.0, 1.0);
-  // Push near-paper highlights cleanly to 255 while keeping dark ink crisp.
-  final boosted = norm > 0.78
-      ? (0.78 + (norm - 0.78) * 1.45).clamp(0.0, 1.0)
-      : math.pow(norm, 1.08).toDouble();
-  return (boosted * 255.0).round().clamp(0, 255);
 }
 
 img.Image _applySauvolaBw(img.Image src) {
@@ -2078,8 +2238,14 @@ img.Image _applySauvolaBw(img.Image src) {
       final threshold = mean * (1.0 + k * ((std / dynamicRange) - 1.0));
       final luma = lum[y * w + x];
       // Preserve solid bold ink interiors where local std approaches 0.
-      final isInk = luma <= threshold || (luma < 55 && mean < 95);
-      final val = isInk ? 0 : 255;
+      // Soft edge around the threshold keeps thin strokes smooth instead of
+      // jagged or broken.
+      final int val;
+      if (luma < 55 && mean < 95) {
+        val = 0;
+      } else {
+        val = ((luma - threshold + 10) * 255 / 20).round().clamp(0, 255);
+      }
       out.setPixelRgb(x, y, val, val, val);
     }
   }

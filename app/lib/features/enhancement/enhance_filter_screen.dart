@@ -59,9 +59,9 @@ class _EnhanceFilterScreenState extends ConsumerState<EnhanceFilterScreen> {
   bool _comparingOriginal = false;
   String? _errorMessage;
   Timer? _debounceTimer;
-  int _previewGeneration = 0;
   int _previewFileSeq = 0;
   final List<File> _trackedPreviewFiles = [];
+  final List<File> _trackedSourceFiles = [];
 
   LibraryRepository get _library =>
       widget.libraryRepositoryOverride ?? ref.read(libraryRepositoryProvider);
@@ -77,8 +77,10 @@ class _EnhanceFilterScreenState extends ConsumerState<EnhanceFilterScreen> {
   @override
   void dispose() {
     _debounceTimer?.cancel();
-    _previewGeneration++;
     _cleanupPreviewFiles();
+    for (final f in _trackedSourceFiles) {
+      _safeDeleteFile(f);
+    }
     super.dispose();
   }
 
@@ -131,10 +133,11 @@ class _EnhanceFilterScreenState extends ConsumerState<EnhanceFilterScreen> {
         _params = page.enhancement;
         _originalBytes = origBytes;
         _previewBytes = initialPreview ?? origBytes;
+        _renderedParams = initialPreview != null ? page.enhancement : null;
         _isLoading = false;
       });
 
-      unawaited(_generatePresetThumbnails(page, origFile.path));
+      unawaited(_generatePresetThumbnails(page));
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -145,10 +148,13 @@ class _EnhanceFilterScreenState extends ConsumerState<EnhanceFilterScreen> {
     }
   }
 
-  Future<void> _generatePresetThumbnails(
-    ScanPage page,
-    String sourcePath,
-  ) async {
+  Future<void> _generatePresetThumbnails(ScanPage page) async {
+    String sourcePath;
+    try {
+      sourcePath = await _ensurePreviewBase(page);
+    } catch (_) {
+      return;
+    }
     for (final preset in FilterPreset.values) {
       if (!mounted) return;
       try {
@@ -164,10 +170,7 @@ class _EnhanceFilterScreenState extends ConsumerState<EnhanceFilterScreen> {
             sourcePath: sourcePath,
             outputPath: outFile.path,
             thumbPath: thumbFile.path,
-            params: page.enhancement.copyWith(
-              filter: preset,
-              autoDeskew: false,
-            ),
+            params: _toneOf(page.enhancement.copyWith(filter: preset)),
             maxOutputDim: _presetThumbMaxDim,
             jpegQuality: 78,
           ),
@@ -189,68 +192,204 @@ class _EnhanceFilterScreenState extends ConsumerState<EnhanceFilterScreen> {
       _params = next;
     });
     _debounceTimer?.cancel();
-    if (immediate) {
-      unawaited(_renderLivePreview());
-    } else {
-      _debounceTimer = Timer(
-        const Duration(milliseconds: 180),
-        () => unawaited(_renderLivePreview()),
+    // Brightness/contrast/tilt are previewed instantly on screen (see
+    // [_livePreviewTransform]); the exact render follows shortly after.
+    _debounceTimer = Timer(
+      Duration(milliseconds: immediate ? 0 : 250),
+      _requestRender,
+    );
+  }
+
+  /// Geometry-only parameters (crop, rotation, deskew, tilt).
+  static EnhancementParams _geometryOf(EnhancementParams p) =>
+      EnhancementParams(
+        filter: FilterPreset.original,
+        brightness: 0,
+        contrast: 1,
+        rotationQuarterTurns: p.rotationQuarterTurns,
+        fineSkewDegrees: p.fineSkewDegrees,
+        autoDeskew: p.autoDeskew,
+        shadowRemoval: false,
+        cropQuad: p.cropQuad,
       );
+
+  /// Tone-only parameters applied on top of the geometry preview base.
+  static EnhancementParams _toneOf(EnhancementParams p) => EnhancementParams(
+    filter: p.filter,
+    brightness: p.brightness,
+    contrast: p.contrast,
+    rotationQuarterTurns: 0,
+    fineSkewDegrees: 0,
+    autoDeskew: false,
+    shadowRemoval: p.shadowRemoval,
+    cropQuad: QuadPoints.fullFrame,
+  );
+
+  String? _smallOriginalPath;
+  String? _previewBasePath;
+  EnhancementParams? _previewBaseGeometry;
+  EnhancementParams? _renderedParams;
+  bool _rendering = false;
+  bool _renderDirty = false;
+
+  /// A ~1600px copy of the original, made once, so previews never decode the
+  /// full-resolution photo again.
+  Future<String> _ensureSmallOriginal(ScanPage page) async {
+    final existing = _smallOriginalPath;
+    if (existing != null && File(existing).existsSync()) return existing;
+    final origFile = await _vault.resolveFile(page.originalRelPath);
+    final out = await _vault.resolveFile(
+      _vault.tempRelPath('enhance_src_${page.id}.jpg'),
+    );
+    final thumb = await _vault.resolveFile(
+      _vault.tempRelPath('enhance_src_${page.id}_t.jpg'),
+    );
+    await processPageInIsolate(
+      ProcessPageRequest(
+        sourcePath: origFile.path,
+        outputPath: out.path,
+        thumbPath: thumb.path,
+        params: const EnhancementParams(
+          filter: FilterPreset.original,
+          autoDeskew: false,
+          shadowRemoval: false,
+        ),
+        maxOutputDim: 1600,
+        jpegQuality: 94,
+      ),
+      useIsolate: widget.useIsolate,
+    );
+    _trackedSourceFiles.addAll([out, thumb]);
+    return _smallOriginalPath = out.path;
+  }
+
+  /// Cropped/deskewed preview base for the current geometry.
+  Future<String> _ensurePreviewBase(ScanPage page) async {
+    final geometry = _geometryOf(_params);
+    final existing = _previewBasePath;
+    if (existing != null &&
+        _previewBaseGeometry == geometry &&
+        File(existing).existsSync()) {
+      return existing;
+    }
+    final src = await _ensureSmallOriginal(page);
+    final seq = ++_previewFileSeq;
+    final out = await _vault.resolveFile(
+      _vault.tempRelPath('enhance_base_${page.id}_$seq.jpg'),
+    );
+    final thumb = await _vault.resolveFile(
+      _vault.tempRelPath('enhance_base_${page.id}_${seq}_t.jpg'),
+    );
+    await processPageInIsolate(
+      ProcessPageRequest(
+        sourcePath: src,
+        outputPath: out.path,
+        thumbPath: thumb.path,
+        params: geometry,
+        maxOutputDim: _previewMaxDim,
+        jpegQuality: 94,
+      ),
+      useIsolate: widget.useIsolate,
+    );
+    final old = _previewBasePath;
+    if (old != null) _safeDeleteFile(File(old));
+    _safeDeleteFile(thumb);
+    _trackedSourceFiles.add(out);
+    _previewBaseGeometry = geometry;
+    return _previewBasePath = out.path;
+  }
+
+  void _requestRender() {
+    _renderDirty = true;
+    if (!_rendering) unawaited(_renderLivePreview());
+  }
+
+  /// Renders the newest parameters; if they change mid-render, renders again
+  /// as soon as the current one finishes (never discards a finished frame).
+  Future<void> _renderLivePreview() async {
+    final page = _page;
+    if (page == null || !mounted || _rendering) return;
+    _rendering = true;
+    setState(() => _isProcessingPreview = true);
+    try {
+      while (_renderDirty && mounted) {
+        _renderDirty = false;
+        final params = _params;
+        final seq = ++_previewFileSeq;
+        final previewOut = await _vault.resolveFile(
+          _vault.tempRelPath('enhance_preview_${page.id}_$seq.jpg'),
+        );
+        final previewThumb = await _vault.resolveFile(
+          _vault.tempRelPath('enhance_preview_${page.id}_${seq}_t.jpg'),
+        );
+        try {
+          final base = await _ensurePreviewBase(page);
+          await processPageInIsolate(
+            ProcessPageRequest(
+              sourcePath: base,
+              outputPath: previewOut.path,
+              thumbPath: previewThumb.path,
+              params: _toneOf(params),
+              maxOutputDim: _previewMaxDim,
+              jpegQuality: 86,
+            ),
+            useIsolate: widget.useIsolate,
+          );
+          if (!mounted) return;
+          final bytes = await previewOut.readAsBytes();
+          _cleanupPreviewFiles();
+          _trackedPreviewFiles.addAll([previewOut, previewThumb]);
+          if (!mounted) return;
+          setState(() {
+            _previewBytes = bytes;
+            _renderedParams = params;
+          });
+        } catch (_) {
+          _safeDeleteFile(previewOut);
+          _safeDeleteFile(previewThumb);
+        }
+      }
+    } finally {
+      _rendering = false;
+      if (mounted) setState(() => _isProcessingPreview = false);
     }
   }
 
-  Future<void> _renderLivePreview() async {
-    final page = _page;
-    if (page == null || !mounted) return;
-    final gen = ++_previewGeneration;
-    final seq = ++_previewFileSeq;
-
-    setState(() => _isProcessingPreview = true);
-    File? previewOut;
-    File? previewThumb;
-    try {
-      final origFile = await _vault.resolveFile(page.originalRelPath);
-      previewOut = await _vault.resolveFile(
-        _vault.tempRelPath('enhance_preview_${page.id}_$seq.jpg'),
+  /// Instant on-screen approximation of brightness/contrast/tilt changes made
+  /// since the last finished render.
+  Widget _livePreviewTransform(Widget child) {
+    final shown = _renderedParams;
+    if (shown == null || _comparingOriginal) return child;
+    var out = child;
+    final sameOtherwise =
+        shown.filter == _params.filter &&
+        shown.shadowRemoval == _params.shadowRemoval &&
+        shown.rotationQuarterTurns == _params.rotationQuarterTurns &&
+        shown.cropQuad == _params.cropQuad &&
+        shown.autoDeskew == _params.autoDeskew;
+    if (!sameOtherwise) return child;
+    final f0 = shown.contrast.clamp(0.5, 2.0);
+    final f1 = _params.contrast.clamp(0.5, 2.0);
+    final o0 = shown.brightness.clamp(-1.0, 1.0) * 128;
+    final o1 = _params.brightness.clamp(-1.0, 1.0) * 128;
+    if ((f0 - f1).abs() > 1e-4 || (o0 - o1).abs() > 1e-3) {
+      final sc = f1 / f0;
+      final off = 128 - 128 * sc - o0 * sc + o1;
+      out = ColorFiltered(
+        colorFilter: ColorFilter.matrix([
+          sc, 0, 0, 0, off, //
+          0, sc, 0, 0, off, //
+          0, 0, sc, 0, off, //
+          0, 0, 0, 1, 0,
+        ]),
+        child: out,
       );
-      previewThumb = await _vault.resolveFile(
-        _vault.tempRelPath('enhance_preview_${page.id}_${seq}_t.jpg'),
-      );
-      if (!mounted) return;
-
-      await processPageInIsolate(
-        ProcessPageRequest(
-          sourcePath: origFile.path,
-          outputPath: previewOut.path,
-          thumbPath: previewThumb.path,
-          params: _params,
-          maxOutputDim: _previewMaxDim,
-          jpegQuality: 84,
-        ),
-        useIsolate: widget.useIsolate,
-      );
-
-      if (!mounted || gen != _previewGeneration) {
-        _safeDeleteFile(previewOut);
-        _safeDeleteFile(previewThumb);
-        return;
-      }
-      final bytes = await previewOut.readAsBytes();
-      if (!mounted || gen != _previewGeneration) {
-        _safeDeleteFile(previewOut);
-        _safeDeleteFile(previewThumb);
-        return;
-      }
-      _cleanupPreviewFiles();
-      _trackedPreviewFiles.addAll([previewOut, previewThumb]);
-      setState(() {
-        _previewBytes = bytes;
-      });
-    } finally {
-      if (mounted && gen == _previewGeneration) {
-        setState(() => _isProcessingPreview = false);
-      }
     }
+    final tilt = _params.fineSkewDegrees - shown.fineSkewDegrees;
+    if (tilt.abs() > 0.01) {
+      out = Transform.rotate(angle: tilt * 3.141592653589793 / 180, child: out);
+    }
+    return out;
   }
 
   static void _safeDeleteFile(File? file) {
@@ -430,10 +569,12 @@ class _EnhanceFilterScreenState extends ConsumerState<EnhanceFilterScreen> {
               child: Center(
                 child: Padding(
                   padding: const EdgeInsets.all(ScanItTokens.spaceLg),
-                  child: Image.memory(
-                    activeBytes,
-                    fit: BoxFit.contain,
-                    gaplessPlayback: true,
+                  child: _livePreviewTransform(
+                    Image.memory(
+                      activeBytes,
+                      fit: BoxFit.contain,
+                      gaplessPlayback: true,
+                    ),
                   ),
                 ),
               ),

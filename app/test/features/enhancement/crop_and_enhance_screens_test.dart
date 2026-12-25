@@ -263,4 +263,48 @@ void main() {
       );
     },
   );
+
+  testWidgets('EnhanceFilterScreen previews slider changes instantly', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      wrap(
+        EnhanceFilterScreen(
+          docId: 'doc1',
+          pageId: 'page1',
+          libraryRepositoryOverride: repo,
+          vaultStorageOverride: vault,
+          useIsolate: false,
+        ),
+      ),
+    );
+    Future<void> settle([int steps = 80]) async {
+      for (var i = 0; i < steps; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 25)),
+        );
+        await tester.pump(const Duration(milliseconds: 30));
+      }
+    }
+
+    await settle(60);
+    // Let the first exact render finish so later changes are live deltas.
+    await tester.tap(find.bySemanticsLabel('Magic filter'));
+    await settle();
+
+    final slider = find.byType(Slider).first;
+    await tester.drag(slider, const Offset(60, 0));
+    await tester.pump();
+    // Immediately (before any re-render) the image is adjusted on screen.
+    expect(find.byType(ColorFiltered), findsOneWidget);
+
+    // After the exact render lands, the temporary filter goes away.
+    await settle(120);
+    expect(find.byType(ColorFiltered), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 500)),
+    );
+  });
 }

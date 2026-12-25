@@ -105,6 +105,10 @@ class _CropPerspectiveScreenState extends ConsumerState<CropPerspectiveScreen> {
         _rotationQuarterTurns = page.enhancement.rotationQuarterTurns % 4;
         _isLoading = false;
       });
+      // No outline yet: find the page automatically.
+      if (page.enhancement.cropQuad == QuadPoints.fullFrame) {
+        unawaited(_autoDetectQuad(silent: true));
+      }
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -142,7 +146,7 @@ class _CropPerspectiveScreenState extends ConsumerState<CropPerspectiveScreen> {
     return Rect.fromLTWH(left, top, drawW, drawH);
   }
 
-  Future<void> _autoDetectQuad() async {
+  Future<void> _autoDetectQuad({bool silent = false}) async {
     final bytes = _originalBytes;
     if (bytes == null || _isDetecting) return;
     setState(() => _isDetecting = true);
@@ -156,7 +160,7 @@ class _CropPerspectiveScreenState extends ConsumerState<CropPerspectiveScreen> {
         setState(() {
           _quad = _rotateQuadClockwise(detected, _rotationQuarterTurns);
         });
-      } else {
+      } else if (!silent) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('No clear document borders detected.')),
         );

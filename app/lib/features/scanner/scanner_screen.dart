@@ -393,6 +393,10 @@ class _ScannerScreenState extends ConsumerState<ScannerScreen> {
         quality: _selectedQuality,
         defaultFilter: _mode.defaultFilter,
         deferInitialCropProcessing: true,
+        // Composed ID card / passport sheets and split book pages are
+        // already cropped.
+        detectMissingQuads:
+            _mode == ScanMode.document || _mode == ScanMode.whiteboard,
       );
       await disposeFuture;
       if (!mounted || doc == null) return;

@@ -160,6 +160,7 @@ class DocumentImporter {
     ScanQuality quality = ScanQuality.high,
     FilterPreset defaultFilter = FilterPreset.magic,
     bool deferInitialCropProcessing = false,
+    bool detectMissingQuads = true,
   }) async {
     if (capturedPages.isEmpty) return null;
 
@@ -180,10 +181,20 @@ class DocumentImporter {
       final origBytesLen = await origFile.length();
       totalBytes += origBytesLen;
 
+      // The live preview may not have locked onto the page; detect the
+      // borders on the full-resolution photo instead of keeping the frame.
+      var cropQuad = item.detectedQuad;
+      if (cropQuad == null && detectMissingQuads) {
+        try {
+          cropQuad = await detectDocumentQuad(await origFile.readAsBytes());
+        } catch (_) {
+          cropQuad = null;
+        }
+      }
       final params = EnhancementParams(
         filter: defaultFilter,
         rotationQuarterTurns: item.rotationQuarterTurns,
-        cropQuad: item.detectedQuad ?? QuadPoints.fullFrame,
+        cropQuad: cropQuad ?? QuadPoints.fullFrame,
       );
 
       final int pageWidth;
