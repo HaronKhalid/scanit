@@ -37,11 +37,15 @@ class ProcessedImageResult {
     required this.width,
     required this.height,
     required this.byteSize,
+    this.tonePivot = 128,
   });
 
   final int width;
   final int height;
   final int byteSize;
+
+  /// Paper level that the contrast adjustment pivots around.
+  final double tonePivot;
 }
 
 /// Detects a document quadrilateral inside a background [Isolate].
@@ -1287,7 +1291,7 @@ ProcessedImageResult _processPageSync(ProcessPageRequest request) {
     skewDegrees -= _estimateSkewDegrees(current);
   }
   if (skewDegrees.abs() >= 0.25) {
-    current = _rotateWithEdgeSafeWhiteFill(current, skewDegrees);
+    current = _rotateAndFill(current, skewDegrees);
   }
 
   // 4. Shadow removal via morphological closing illumination normalization.
@@ -1301,12 +1305,14 @@ ProcessedImageResult _processPageSync(ProcessPageRequest request) {
   current = _applyFilterPreset(current, request.params.filter);
 
   // 6. Brightness (-1..+1) & Contrast (0.5..2.0).
+  final tonePivot = _paperLevel(current);
   if (request.params.brightness.abs() > 1e-4 ||
       (request.params.contrast - 1.0).abs() > 1e-4) {
     _applyBrightnessContrastInPlace(
       current,
       brightness: request.params.brightness,
       contrast: request.params.contrast,
+      pivot: tonePivot,
     );
   }
 
@@ -1347,6 +1353,7 @@ ProcessedImageResult _processPageSync(ProcessPageRequest request) {
     width: current.width,
     height: current.height,
     byteSize: outBytes.length,
+    tonePivot: tonePivot,
   );
 }
 
@@ -1551,8 +1558,10 @@ double _estimateSkewDegrees(img.Image src) {
   // Extract inverted luminance (dark ink -> high value).
   final ink = Float32List(w * h);
   var sum = 0.0;
-  for (var y = 0; y < h; y++) {
-    for (var x = 0; x < w; x++) {
+  // Leave out a border: leftover background and page edges are not text.
+  final mx = w ~/ 12, my = h ~/ 12;
+  for (var y = my; y < h - my; y++) {
+    for (var x = mx; x < w - mx; x++) {
       final p = small.getPixel(x, y);
       final lum = 0.299 * p.r + 0.587 * p.g + 0.114 * p.b;
       final v = (255.0 - lum).clamp(0.0, 255.0);
@@ -1630,11 +1639,13 @@ double _estimateSkewDegrees(img.Image src) {
   }
 
   // Require clear improvement over 0° to avoid spurious micro-rotation.
-  if (bestScore <= zeroScore * 1.03) return 0.0;
+  if (bestScore <= zeroScore * 1.12 || bestAngle.abs() > 7) return 0.0;
   return bestAngle;
 }
 
-img.Image _rotateWithEdgeSafeWhiteFill(img.Image src, double angleDegrees) {
+/// Rotates around the centre and zooms just enough that the result keeps its
+/// size with no blank corners.
+img.Image _rotateAndFill(img.Image src, double angleDegrees) {
   final w = src.width;
   final h = src.height;
   final rad = angleDegrees * math.pi / 180.0;
@@ -1646,23 +1657,20 @@ img.Image _rotateWithEdgeSafeWhiteFill(img.Image src, double angleDegrees) {
   final dst = img.Image(width: w, height: h, numChannels: 3);
   final maxX = w - 1;
   final maxY = h - 1;
+  final zoom = ca.abs() + math.max(w / h, h / w) * sa.abs();
 
   for (var y = 0; y < h; y++) {
-    final dy = y - cy;
+    final dy = (y - cy) / zoom;
     for (var x = 0; x < w; x++) {
-      final dx = x - cx;
+      final dx = (x - cx) / zoom;
       final sx = cx + dx * ca + dy * sa;
       final sy = cy - dx * sa + dy * ca;
-      if (sx < 0 || sx > maxX || sy < 0 || sy > maxY) {
-        dst.setPixelRgb(x, y, 255, 255, 255);
-        continue;
-      }
       final x0 = sx.floor().clamp(0, maxX);
       final y0 = sy.floor().clamp(0, maxY);
       final x1 = math.min(x0 + 1, maxX);
       final y1 = math.min(y0 + 1, maxY);
-      final fx = sx - x0;
-      final fy = sy - y0;
+      final fx = (sx - x0).clamp(0.0, 1.0);
+      final fy = (sy - y0).clamp(0.0, 1.0);
 
       final p00 = src.getPixel(x0, y0);
       final p10 = src.getPixel(x1, y0);
@@ -2376,19 +2384,42 @@ img.Image _applySauvolaBw(img.Image src) {
   return out;
 }
 
+/// 80th percentile of luminance (sampled), kept in the bright half.
+double _paperLevel(img.Image image) {
+  final hist = Int32List(256);
+  var total = 0;
+  final step = math.max(1, math.max(image.width, image.height) ~/ 300);
+  for (var y = 0; y < image.height; y += step) {
+    for (var x = 0; x < image.width; x += step) {
+      final p = image.getPixel(x, y);
+      hist[(0.299 * p.r + 0.587 * p.g + 0.114 * p.b).round().clamp(0, 255)]++;
+      total++;
+    }
+  }
+  var acc = 0;
+  for (var i = 0; i < 256; i++) {
+    acc += hist[i];
+    if (acc >= total * 0.8) return math.max(128, i).toDouble();
+  }
+  return 255;
+}
+
 void _applyBrightnessContrastInPlace(
   img.Image image, {
   required double brightness,
   required double contrast,
+  required double pivot,
 }) {
+  // Contrast pivots on the paper level, so paper keeps its brightness while
+  // ink gets darker or lighter.
   final offset = brightness.clamp(-1.0, 1.0) * 128.0;
   final factor = contrast.clamp(0.5, 2.0);
   for (var y = 0; y < image.height; y++) {
     for (var x = 0; x < image.width; x++) {
       final p = image.getPixel(x, y);
-      final r = ((p.r - 128.0) * factor + 128.0 + offset).round().clamp(0, 255);
-      final g = ((p.g - 128.0) * factor + 128.0 + offset).round().clamp(0, 255);
-      final b = ((p.b - 128.0) * factor + 128.0 + offset).round().clamp(0, 255);
+      final r = ((p.r - pivot) * factor + pivot + offset).round().clamp(0, 255);
+      final g = ((p.g - pivot) * factor + pivot + offset).round().clamp(0, 255);
+      final b = ((p.b - pivot) * factor + pivot + offset).round().clamp(0, 255);
       image.setPixelRgb(x, y, r, g, b);
     }
   }

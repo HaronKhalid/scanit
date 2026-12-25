@@ -1115,17 +1115,74 @@ class _PptxParser {
 
   int? _color(XmlElement? fillParent) {
     if (fillParent == null) return null;
-    final solid = fillParent.name.local == 'solidFill'
+    var solid = fillParent.name.local == 'solidFill'
         ? fillParent
         : _kid(fillParent, 'solidFill');
-    if (solid == null) return null;
-    final srgb = _kid(solid, 'srgbClr');
-    if (srgb != null) return _hexColor(_attr(srgb, 'val'));
-    final scheme = _kid(solid, 'schemeClr');
-    if (scheme != null) return _theme[_attr(scheme, 'val')];
-    final sys = _kid(solid, 'sysClr');
-    if (sys != null) return _hexColor(_attr(sys, 'lastClr'));
+    // Gradients are approximated by their first stop.
+    solid ??= _path(fillParent, ['gradFill', 'gsLst', 'gs']);
+    return solid == null ? null : _colorChild(solid);
+  }
+
+  /// ARGB of the colour element inside [parent], with its modifiers applied.
+  int? _colorChild(XmlElement parent) {
+    for (final el in parent.childElements) {
+      final base = switch (el.name.local) {
+        'srgbClr' => _hexColor(_attr(el, 'val')),
+        'schemeClr' => _theme[_attr(el, 'val')],
+        'sysClr' => _hexColor(_attr(el, 'lastClr')),
+        'prstClr' => switch (_attr(el, 'val')) {
+          'white' => 0xFFFFFFFF,
+          'black' => 0xFF000000,
+          _ => null,
+        },
+        _ => null,
+      };
+      if (base != null) return _modify(base, el);
+    }
     return null;
+  }
+
+  int _modify(int argb, XmlElement el) {
+    var r = ((argb >> 16) & 0xFF) / 255;
+    var g = ((argb >> 8) & 0xFF) / 255;
+    var b = (argb & 0xFF) / 255;
+    var alpha = 1.0;
+    var lumMod = 1.0;
+    var lumOff = 0.0;
+    for (final m in el.childElements) {
+      final v = (double.tryParse(_attr(m, 'val') ?? '') ?? 100000) / 100000;
+      switch (m.name.local) {
+        case 'alpha':
+          alpha = v;
+        case 'lumMod':
+          lumMod = v;
+        case 'lumOff':
+          lumOff = v;
+        case 'shade':
+          r *= v;
+          g *= v;
+          b *= v;
+        case 'tint':
+          r = 1 - (1 - r) * v;
+          g = 1 - (1 - g) * v;
+          b = 1 - (1 - b) * v;
+      }
+    }
+    if (lumMod != 1 || lumOff != 0) {
+      final hi = math.max(r, math.max(g, b));
+      final lo = math.min(r, math.min(g, b));
+      final l = (hi + lo) / 2;
+      final target = (l * lumMod + lumOff).clamp(0.0, 1.0);
+      // Move towards white or black to reach the new lightness.
+      double shift(double c) => target >= l
+          ? (l >= 1 ? c : c + (1 - c) * (target - l) / (1 - l))
+          : (l <= 0 ? c : c * target / l);
+      r = shift(r);
+      g = shift(g);
+      b = shift(b);
+    }
+    int ch(double x) => (x.clamp(0.0, 1.0) * 255).round();
+    return (ch(alpha) << 24) | (ch(r) << 16) | (ch(g) << 8) | ch(b);
   }
 
   _Xfrm? _xfrmOf(XmlElement? spPr) {
@@ -1179,14 +1236,36 @@ class _PptxParser {
     final masterPh = _placeholders(masterPath);
 
     final cSld = _kid(root, 'cSld');
-    int? bg = _color(_path(cSld, ['bg', 'bgPr']));
-    if (bg == null && layoutPath != null) {
-      bg = _color(_path(_xmlOf(archive, layoutPath), ['cSld', 'bg', 'bgPr']));
-    }
-    if (bg == null && masterPath != null) {
-      bg = _color(_path(_xmlOf(archive, masterPath), ['cSld', 'bg', 'bgPr']));
+    final layout = layoutPath == null ? null : _xmlOf(archive, layoutPath);
+    final master = masterPath == null ? null : _xmlOf(archive, masterPath);
+    int? bg;
+    for (final part in [root, layout, master]) {
+      final node = _path(part, ['cSld', 'bg']);
+      final ref = _kid(node, 'bgRef');
+      bg =
+          _color(_kid(node, 'bgPr')) ?? (ref == null ? null : _colorChild(ref));
+      if (bg != null) break;
     }
     final shapes = <SlideShape>[];
+    // Decorations drawn by the master and layout sit behind the slide.
+    void inherit(XmlElement? part, String? partPath) {
+      final tree = _path(part, ['cSld', 'spTree']);
+      if (tree == null || partPath == null) return;
+      _readTree(
+        tree,
+        shapes,
+        _rels(archive, partPath),
+        const {},
+        const {},
+        null,
+        decorationsOnly: true,
+      );
+    }
+
+    if (_attr(root, 'showMasterSp') != '0') {
+      if (_attr(layout, 'showMasterSp') != '0') inherit(master, masterPath);
+      inherit(layout, layoutPath);
+    }
     final tree = _kid(cSld, 'spTree');
     if (tree != null) {
       _readTree(tree, shapes, rels, layoutPh, masterPh, null);
@@ -1197,10 +1276,15 @@ class _PptxParser {
     if (notesPath != null) {
       final n = _xmlOf(archive, notesPath);
       if (n != null) {
-        notes = _descendants(
-          n,
-          't',
-        ).map((t) => t.innerText).join(' ').replaceAll(RegExp(r'\s+'), ' ');
+        final bodies = _descendants(n, 'sp').where((sp) {
+          final type = _attr(_descendants(sp, 'ph').firstOrNull, 'type');
+          return type != 'sldNum' && type != 'sldImg' && type != 'dt';
+        });
+        notes = bodies
+            .expand((sp) => _descendants(sp, 't'))
+            .map((t) => t.innerText)
+            .join(' ')
+            .replaceAll(RegExp(r'\s+'), ' ');
       }
     }
     return DocSlide(shapes: shapes, background: bg, notes: notes.trim());
@@ -1213,8 +1297,9 @@ class _PptxParser {
     Map<String, _Xfrm> layoutPh,
     Map<String, _Xfrm> masterPh,
     // (offX, offY, scaleX, scaleY, chOffX, chOffY) for groups.
-    List<double>? group,
-  ) {
+    List<double>? group, {
+    bool decorationsOnly = false,
+  }) {
     _Xfrm map(_Xfrm x) {
       if (group == null) return x;
       return _Xfrm(
@@ -1226,6 +1311,11 @@ class _PptxParser {
     }
 
     for (final el in tree.childElements) {
+      if (decorationsOnly &&
+          el.name.local != 'grpSp' &&
+          _descendants(el, 'ph').isNotEmpty) {
+        continue;
+      }
       switch (el.name.local) {
         case 'sp':
           final spPr = _kid(el, 'spPr');
@@ -1246,10 +1336,17 @@ class _PptxParser {
           if (xf == null) continue;
           xf = map(xf);
           final paragraphs = _readTextBody(_kid(el, 'txBody'), el);
-          final fill = _color(spPr);
+          var fill = _color(spPr);
+          if (fill != null && fill >>> 24 == 0) fill = null;
           final ln = _kid(spPr, 'ln');
           final border = ln == null ? null : _color(ln);
-          final anchor = _attr(_path(el, ['txBody', 'bodyPr']), 'anchor');
+          final bodyPr = _path(el, ['txBody', 'bodyPr']);
+          final anchor = _attr(bodyPr, 'anchor');
+          double inset(String name, double fallback) {
+            final v = double.tryParse(_attr(bodyPr, name) ?? '');
+            return v == null ? fallback : v / _emuPerPt;
+          }
+
           if (paragraphs.isEmpty && fill == null && border == null) continue;
           out.add(
             SlideShape(
@@ -1261,6 +1358,12 @@ class _PptxParser {
               fill: fill,
               border: border,
               verticalCenter: anchor == 'ctr',
+              anchorBottom: anchor == 'b',
+              noWrap: _attr(bodyPr, 'wrap') == 'none',
+              insetLeft: inset('lIns', 7.2),
+              insetTop: inset('tIns', 3.6),
+              insetRight: inset('rIns', 7.2),
+              insetBottom: inset('bIns', 3.6),
             ),
           );
         case 'pic':
@@ -1314,7 +1417,15 @@ class _PptxParser {
                   local[4],
                   local[5],
                 ];
-          _readTree(el, out, rels, layoutPh, masterPh, composed);
+          _readTree(
+            el,
+            out,
+            rels,
+            layoutPh,
+            masterPh,
+            composed,
+            decorationsOnly: decorationsOnly,
+          );
         case 'graphicFrame':
           final xfEl = _kid(el, 'xfrm');
           var xf = _xfrmOf(xfEl);
@@ -1418,8 +1529,12 @@ class _PptxParser {
                   (phType == 'body' && !isTitle && text.trim().isNotEmpty))
           ? (buChar ?? '•')
           : null;
+      final spacing = double.tryParse(
+        _attr(_path(pPr, ['lnSpc', 'spcPct']), 'val') ?? '',
+      );
       out.add(
         DocParagraph(
+          lineSpacing: spacing == null ? null : spacing / 100000,
           runs: runs.isEmpty
               ? [DocRun('', size: (endSize ?? defaultSize * 100) / 100 * scale)]
               : runs,

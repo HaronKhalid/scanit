@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -230,6 +231,9 @@ class _EnhanceFilterScreenState extends ConsumerState<EnhanceFilterScreen> {
   String? _previewBasePath;
   EnhancementParams? _previewBaseGeometry;
   EnhancementParams? _renderedParams;
+  Uint8List? _baseBytes;
+  double _tonePivot = 128;
+  double _previewAspect = 1;
   bool _rendering = false;
   bool _renderDirty = false;
 
@@ -297,6 +301,8 @@ class _EnhanceFilterScreenState extends ConsumerState<EnhanceFilterScreen> {
     _safeDeleteFile(thumb);
     _trackedSourceFiles.add(out);
     _previewBaseGeometry = geometry;
+    final baseBytes = await out.readAsBytes();
+    if (mounted) setState(() => _baseBytes = baseBytes);
     return _previewBasePath = out.path;
   }
 
@@ -325,7 +331,7 @@ class _EnhanceFilterScreenState extends ConsumerState<EnhanceFilterScreen> {
         );
         try {
           final base = await _ensurePreviewBase(page);
-          await processPageInIsolate(
+          final result = await processPageInIsolate(
             ProcessPageRequest(
               sourcePath: base,
               outputPath: previewOut.path,
@@ -344,6 +350,8 @@ class _EnhanceFilterScreenState extends ConsumerState<EnhanceFilterScreen> {
           setState(() {
             _previewBytes = bytes;
             _renderedParams = params;
+            _tonePivot = result.tonePivot;
+            _previewAspect = result.width / result.height;
           });
         } catch (_) {
           _safeDeleteFile(previewOut);
@@ -375,7 +383,7 @@ class _EnhanceFilterScreenState extends ConsumerState<EnhanceFilterScreen> {
     final o1 = _params.brightness.clamp(-1.0, 1.0) * 128;
     if ((f0 - f1).abs() > 1e-4 || (o0 - o1).abs() > 1e-3) {
       final sc = f1 / f0;
-      final off = 128 - 128 * sc - o0 * sc + o1;
+      final off = _tonePivot * (1 - sc) - o0 * sc + o1;
       out = ColorFiltered(
         colorFilter: ColorFilter.matrix([
           sc, 0, 0, 0, off, //
@@ -388,7 +396,15 @@ class _EnhanceFilterScreenState extends ConsumerState<EnhanceFilterScreen> {
     }
     final tilt = _params.fineSkewDegrees - shown.fineSkewDegrees;
     if (tilt.abs() > 0.01) {
-      out = Transform.rotate(angle: tilt * 3.141592653589793 / 180, child: out);
+      // Same zoom-to-fill as the real render, clipped to the page.
+      final rad = tilt * math.pi / 180;
+      final aspect = math.max(_previewAspect, 1 / _previewAspect);
+      out = ClipRect(
+        child: Transform.scale(
+          scale: math.cos(rad).abs() + aspect * math.sin(rad).abs(),
+          child: Transform.rotate(angle: rad, child: out),
+        ),
+      );
     }
     return out;
   }
@@ -424,7 +440,6 @@ class _EnhanceFilterScreenState extends ConsumerState<EnhanceFilterScreen> {
                 filter: _params.filter,
                 brightness: _params.brightness,
                 contrast: _params.contrast,
-                fineSkewDegrees: _params.fineSkewDegrees,
                 autoDeskew: _params.autoDeskew,
                 shadowRemoval: _params.shadowRemoval,
               );
@@ -558,7 +573,11 @@ class _EnhanceFilterScreenState extends ConsumerState<EnhanceFilterScreen> {
   }
 
   Widget _buildPreviewCanvas(BuildContext context, ScanItTokens tokens) {
-    final activeBytes = _comparingOriginal ? _originalBytes : _previewBytes;
+    // Compare against the same cropped page without filters, not the raw
+    // photo with its background.
+    final activeBytes = _comparingOriginal
+        ? (_baseBytes ?? _originalBytes)
+        : _previewBytes;
 
     return Container(
       color: tokens.bgSurfaceSunken,

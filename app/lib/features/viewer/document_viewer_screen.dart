@@ -15,6 +15,7 @@ import '../../core/models/models.dart';
 import '../../core/storage/library_repository.dart';
 import '../../core/storage/vault_storage.dart';
 import '../../core/theme/scanit_tokens.dart';
+import '../../core/widgets/orientation_policy.dart';
 import '../../core/widgets/scanit_ui.dart';
 import '../library/library_controller.dart';
 import '../scanner/document_importer.dart';
@@ -85,6 +86,11 @@ class _DocumentViewerScreenState extends ConsumerState<DocumentViewerScreen> {
   double _pinchStartZoom = 1;
 
   bool _busy = false;
+
+  /// In landscape the bars are hidden until the page is tapped.
+  bool _showBars = false;
+  Offset? _tapStart;
+  DateTime? _tapTime;
 
   @override
   void initState() {
@@ -467,6 +473,21 @@ class _DocumentViewerScreenState extends ConsumerState<DocumentViewerScreen> {
     if (_pointers.length < 2) _pinchStartDistance = null;
   }
 
+  void _onTapDown(PointerDownEvent e) {
+    _tapStart = e.position;
+    _tapTime = DateTime.now();
+  }
+
+  void _onTapUp(PointerUpEvent e) {
+    final start = _tapStart, time = _tapTime;
+    _tapStart = null;
+    if (start == null || time == null) return;
+    if ((e.position - start).distance < 18 &&
+        DateTime.now().difference(time) < const Duration(milliseconds: 300)) {
+      setState(() => _showBars = !_showBars);
+    }
+  }
+
   // ---------------------------------------------------------------------------
   // Build
   // ---------------------------------------------------------------------------
@@ -474,19 +495,35 @@ class _DocumentViewerScreenState extends ConsumerState<DocumentViewerScreen> {
   @override
   Widget build(BuildContext context) {
     final tokens = context.scanItTokens;
-    return Scaffold(
-      backgroundColor: tokens.bgCanvas,
-      body: SafeArea(
-        bottom: false,
-        child: Column(
-          children: [
-            _header(context),
-            if (_searchOpen) _searchBar(context),
-            if (_doc?.notice != null) _notice(context, _doc!.notice!),
-            if (_busy) const LinearProgressIndicator(minHeight: 2),
-            Expanded(child: _body(context)),
-            if (!_loading && _error == null) _footer(context),
-          ],
+    final size = MediaQuery.sizeOf(context);
+    final landscape = size.width > size.height && size.shortestSide < 600;
+    if (!landscape) _showBars = false;
+    final bars = !landscape || _showBars || _searchOpen || _error != null;
+    final body = Expanded(
+      child: landscape
+          ? Listener(
+              onPointerDown: _onTapDown,
+              onPointerUp: _onTapUp,
+              child: _body(context),
+            )
+          : _body(context),
+    );
+    return ReadingScope(
+      immersive: !bars,
+      child: Scaffold(
+        backgroundColor: tokens.bgCanvas,
+        body: SafeArea(
+          bottom: false,
+          child: Column(
+            children: [
+              if (bars) _header(context),
+              if (_searchOpen) _searchBar(context),
+              if (bars && _doc?.notice != null) _notice(context, _doc!.notice!),
+              if (_busy) const LinearProgressIndicator(minHeight: 2),
+              body,
+              if (bars && !_loading && _error == null) _footer(context),
+            ],
+          ),
         ),
       ),
     );
@@ -866,7 +903,14 @@ class _DocumentViewerScreenState extends ConsumerState<DocumentViewerScreen> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final maxReadable = isSlides ? 900.0 : 760.0;
-        final baseWidth = math.min(constraints.maxWidth - 24, maxReadable);
+        var baseWidth = math.min(constraints.maxWidth - 24, maxReadable);
+        if (isSlides && constraints.maxWidth > constraints.maxHeight) {
+          // Show a whole slide when the screen is wider than tall.
+          baseWidth = math.min(
+            baseWidth,
+            (constraints.maxHeight - 12) * doc.slideWidth / doc.slideHeight,
+          );
+        }
         final width = baseWidth * _zoom;
         final contentWidth = math.max(constraints.maxWidth, width + 24);
         final list = ListView.builder(
@@ -1006,59 +1050,62 @@ class _SlidePresentationState extends State<SlidePresentation> {
   @override
   Widget build(BuildContext context) {
     final doc = widget.document;
-    return Scaffold(
-      backgroundColor: ScanItTokens.night,
-      body: SafeArea(
-        child: Stack(
-          children: [
-            PageView.builder(
-              controller: _controller,
-              itemCount: doc.slides.length,
-              onPageChanged: (i) => setState(() => _index = i),
-              itemBuilder: (context, i) => GestureDetector(
-                onTapUp: (d) {
-                  final w = context.size?.width ?? 0;
-                  _go(d.localPosition.dx < w / 3 ? -1 : 1);
-                },
-                child: Center(
-                  child: InteractiveViewer(
-                    maxScale: 4,
-                    child: AspectRatio(
-                      aspectRatio: doc.slideWidth / doc.slideHeight,
-                      child: FittedBox(
-                        child: SlideView(
-                          slide: doc.slides[i],
-                          width: doc.slideWidth,
-                          height: doc.slideHeight,
+    return ReadingScope(
+      immersive: true,
+      child: Scaffold(
+        backgroundColor: ScanItTokens.night,
+        body: SafeArea(
+          child: Stack(
+            children: [
+              PageView.builder(
+                controller: _controller,
+                itemCount: doc.slides.length,
+                onPageChanged: (i) => setState(() => _index = i),
+                itemBuilder: (context, i) => GestureDetector(
+                  onTapUp: (d) {
+                    final w = context.size?.width ?? 0;
+                    _go(d.localPosition.dx < w / 3 ? -1 : 1);
+                  },
+                  child: Center(
+                    child: InteractiveViewer(
+                      maxScale: 4,
+                      child: AspectRatio(
+                        aspectRatio: doc.slideWidth / doc.slideHeight,
+                        child: FittedBox(
+                          child: SlideView(
+                            slide: doc.slides[i],
+                            width: doc.slideWidth,
+                            height: doc.slideHeight,
+                          ),
                         ),
                       ),
                     ),
                   ),
                 ),
               ),
-            ),
-            Positioned(
-              top: 4,
-              left: 4,
-              child: IconButton(
-                tooltip: 'Close',
-                color: Colors.white,
-                onPressed: () => Navigator.of(context).pop(),
-                icon: const Icon(Icons.close_rounded),
-              ),
-            ),
-            Positioned(
-              bottom: 12,
-              left: 0,
-              right: 0,
-              child: Center(
-                child: Text(
-                  '${_index + 1} / ${doc.slides.length}',
-                  style: const TextStyle(color: Colors.white70),
+              Positioned(
+                top: 4,
+                left: 4,
+                child: IconButton(
+                  tooltip: 'Close',
+                  color: Colors.white,
+                  onPressed: () => Navigator.of(context).pop(),
+                  icon: const Icon(Icons.close_rounded),
                 ),
               ),
-            ),
-          ],
+              Positioned(
+                bottom: 12,
+                left: 0,
+                right: 0,
+                child: Center(
+                  child: Text(
+                    '${_index + 1} / ${doc.slides.length}',
+                    style: const TextStyle(color: Colors.white70),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

@@ -161,6 +161,7 @@ class DocRun {
 
 class DocParagraph {
   const DocParagraph({
+    this.lineSpacing,
     required this.runs,
     this.headingLevel = 0,
     this.align = DocAlign.start,
@@ -169,6 +170,8 @@ class DocParagraph {
     this.monospace = false,
   });
 
+  /// Multiple of single line spacing, when the file sets one.
+  final double? lineSpacing;
   final List<DocRun> runs;
 
   /// 0 = body text; 1..6 heading levels.
@@ -232,6 +235,12 @@ class SlideShape {
     this.border,
     this.table,
     this.verticalCenter = false,
+    this.anchorBottom = false,
+    this.noWrap = false,
+    this.insetLeft = 7.2,
+    this.insetTop = 3.6,
+    this.insetRight = 7.2,
+    this.insetBottom = 3.6,
   });
 
   final double x;
@@ -244,6 +253,16 @@ class SlideShape {
   final int? border;
   final List<List<String>>? table;
   final bool verticalCenter;
+  final bool anchorBottom;
+
+  /// Text keeps to its own lines (`wrap="none"`).
+  final bool noWrap;
+
+  /// Text insets in points.
+  final double insetLeft;
+  final double insetTop;
+  final double insetRight;
+  final double insetBottom;
 
   String get text {
     final buf = StringBuffer(paragraphs.map((p) => p.text).join('\n'));

@@ -174,7 +174,7 @@ class EnhancementParams {
     this.contrast = 1.0,
     this.rotationQuarterTurns = 0,
     this.fineSkewDegrees = 0.0,
-    this.autoDeskew = true,
+    this.autoDeskew = false,
     this.shadowRemoval = true,
     this.cropQuad = QuadPoints.fullFrame,
   });
@@ -186,7 +186,7 @@ class EnhancementParams {
       contrast: (json['contrast'] as num? ?? 1.0).toDouble(),
       rotationQuarterTurns: (json['rotationQuarterTurns'] as int? ?? 0) % 4,
       fineSkewDegrees: (json['fineSkewDegrees'] as num? ?? 0.0).toDouble(),
-      autoDeskew: json['autoDeskew'] as bool? ?? true,
+      autoDeskew: json['autoDeskew'] as bool? ?? false,
       shadowRemoval: json['shadowRemoval'] as bool? ?? true,
       cropQuad: json['cropQuad'] is Map<String, dynamic>
           ? QuadPoints.fromJson(json['cropQuad'] as Map<String, dynamic>)

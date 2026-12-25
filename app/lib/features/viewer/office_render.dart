@@ -95,12 +95,18 @@ class DocParagraphView extends StatelessWidget {
     this.query = '',
     this.baseSize = 11,
     this.compact = false,
+    this.ink,
+    this.wrap = true,
   });
 
   final DocParagraph paragraph;
   final String query;
   final double baseSize;
   final bool compact;
+
+  /// Text colour for runs that don't set one.
+  final Color? ink;
+  final bool wrap;
 
   static const _headingSizes = [0.0, 22.0, 18.0, 15.0, 13.0, 12.0, 11.0];
 
@@ -111,15 +117,27 @@ class DocParagraphView extends StatelessWidget {
     final size = heading > 0 ? _headingSizes[heading] : baseSize;
     final base = TextStyle(
       fontSize: size,
-      height: 1.35,
-      color: _ink,
+      height: p.lineSpacing == null
+          ? (compact ? 1.2 : 1.35)
+          : 1.2 * p.lineSpacing!,
+      color: ink ?? _ink,
       fontWeight: heading > 0 ? FontWeight.w700 : FontWeight.w400,
       fontFamily: p.monospace ? 'monospace' : null,
       fontFamilyFallback: const ['Noto Naskh Arabic'],
     );
     final spans = <InlineSpan>[];
     if (p.listMarker != null) {
-      spans.add(TextSpan(text: '${p.listMarker}  ', style: base));
+      // The bullet follows the size and colour of the text it introduces.
+      final first = p.runs.where((r) => r.text.isNotEmpty).firstOrNull;
+      spans.add(
+        TextSpan(
+          text: '${p.listMarker}  ',
+          style: base.copyWith(
+            fontSize: first?.size?.clamp(4, 96).toDouble() ?? size,
+            color: first?.color == null ? base.color : Color(first!.color!),
+          ),
+        ),
+      );
     }
     for (final r in p.runs) {
       if (r.text.isEmpty) continue;
@@ -146,18 +164,35 @@ class DocParagraphView extends StatelessWidget {
       DocAlign.justify => TextAlign.justify,
       DocAlign.start => TextAlign.start,
     };
+    Widget body = Text.rich(
+      TextSpan(children: spans),
+      textAlign: align,
+      textDirection: dir,
+      softWrap: wrap,
+    );
+    if (!wrap) {
+      // Keep the author's line breaks; shrink only if a substitute font is
+      // wider than the box.
+      body = FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: switch (p.align) {
+          DocAlign.center => Alignment.center,
+          DocAlign.end => Alignment.centerRight,
+          _ =>
+            dir == TextDirection.rtl
+                ? Alignment.centerRight
+                : Alignment.centerLeft,
+        },
+        child: body,
+      );
+    }
     return Padding(
       padding: EdgeInsetsDirectional.only(
         start: (p.listMarker != null ? 14.0 : 0) + p.indentLevel * 14.0,
         top: heading > 0 && !compact ? 8 : 0,
         bottom: compact ? 1 : (heading > 0 ? 6 : 4),
       ),
-      child: Text.rich(
-        TextSpan(children: spans),
-        textAlign: align,
-        textDirection: dir,
-        softWrap: true,
-      ),
+      child: body,
     );
   }
 }
@@ -293,25 +328,47 @@ class SlideView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: width,
-      height: height,
-      color: Color(slide.background ?? 0xFFFFFFFF),
-      child: ClipRect(
-        child: Stack(
-          children: [
-            for (final s in slide.shapes)
-              Positioned(
-                left: s.x,
-                top: s.y,
-                width: math.max(s.width, 1),
-                height: math.max(s.height, 1),
-                child: _shape(s),
-              ),
-          ],
+    // Slides are fixed-size artwork: the system font size must not reflow them.
+    return MediaQuery.withNoTextScaling(
+      child: Container(
+        width: width,
+        height: height,
+        color: Color(slide.background ?? 0xFFFFFFFF),
+        child: ClipRect(
+          child: Stack(
+            children: [
+              for (final s in slide.shapes)
+                Positioned(
+                  left: s.x,
+                  top: s.y,
+                  width: math.max(s.width, 1),
+                  height: math.max(s.height, 1),
+                  child: _shape(s),
+                ),
+            ],
+          ),
         ),
       ),
     );
+  }
+
+  /// Default text colour for [shape]: white on dark fills and backgrounds.
+  Color _inkFor(SlideShape shape) {
+    var under = Color.alphaBlend(
+      Color(slide.background ?? 0xFFFFFFFF),
+      Colors.white,
+    );
+    for (final s in slide.shapes) {
+      final covers = s.width >= width * 0.95 && s.height >= height * 0.95;
+      if (identical(s, shape)) break;
+      if (covers && s.fill != null) {
+        under = Color.alphaBlend(Color(s.fill!), under);
+      }
+    }
+    if (shape.fill != null) {
+      under = Color.alphaBlend(Color(shape.fill!), under);
+    }
+    return under.computeLuminance() < 0.2 ? Colors.white : _ink;
   }
 
   Widget _shape(SlideShape s) {
@@ -351,34 +408,48 @@ class SlideView extends StatelessWidget {
         ),
       );
     }
+    final ink = _inkFor(s);
+    // Like PowerPoint, text that is taller than its box spills over rather
+    // than being cut off.
     return Container(
       decoration: BoxDecoration(
         color: s.fill == null ? null : Color(s.fill!),
         border: s.border == null ? null : Border.all(color: Color(s.border!)),
       ),
-      padding: const EdgeInsets.all(6),
-      alignment: s.verticalCenter
-          ? AlignmentDirectional.centerStart
-          : AlignmentDirectional.topStart,
-      child: ClipRect(
-        child: OverflowBox(
-          alignment: s.verticalCenter ? Alignment.center : Alignment.topCenter,
-          maxHeight: double.infinity,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final p in s.paragraphs)
-                DocParagraphView(
-                  paragraph: p,
-                  query: query,
-                  baseSize: 18,
-                  compact: true,
+      child: s.paragraphs.isEmpty
+          ? null
+          : Padding(
+              padding: EdgeInsets.fromLTRB(
+                math.min(s.insetLeft, s.width / 3),
+                math.min(s.insetTop, s.height / 3),
+                math.min(s.insetRight, s.width / 3),
+                math.min(s.insetBottom, s.height / 3),
+              ),
+              child: OverflowBox(
+                alignment: s.verticalCenter
+                    ? Alignment.center
+                    : (s.anchorBottom
+                          ? Alignment.bottomCenter
+                          : Alignment.topCenter),
+                minHeight: 0,
+                maxHeight: double.infinity,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final p in s.paragraphs)
+                      DocParagraphView(
+                        paragraph: p,
+                        query: query,
+                        baseSize: 18,
+                        compact: true,
+                        ink: ink,
+                        wrap: !s.noWrap,
+                      ),
+                  ],
                 ),
-            ],
-          ),
-        ),
-      ),
+              ),
+            ),
     );
   }
 }

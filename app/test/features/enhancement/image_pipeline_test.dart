@@ -448,8 +448,9 @@ void main() {
         );
 
         final out = img.decodeJpg(await File(outPath).readAsBytes())!;
-        // Brightened gray background with contrast > 1 should exceed 220.
-        expect(out.getPixel(150, 10).r, greaterThan(215));
+        // Contrast pivots on the paper level, so the grey paper only gains the
+        // brightness offset (180 + 32).
+        expect(out.getPixel(150, 10).r, greaterThan(205));
 
         // Verify +6 deg tilted lines were counter-rotated back to horizontal:
         // middle line centered at y=110 should have dark ink at same row on left & right.
