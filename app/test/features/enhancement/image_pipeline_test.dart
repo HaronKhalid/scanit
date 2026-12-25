@@ -355,6 +355,13 @@ void main() {
           case FilterPreset.whiteboard:
             expect(paperPx.r, greaterThan(235));
             expect(stampPx.r - stampPx.b, greaterThan(100));
+          case FilterPreset.noShadow:
+          case FilterPreset.vivid:
+            expect(paperPx.r, greaterThan(220));
+            expect(stampPx.r - stampPx.b, greaterThan(90));
+          case FilterPreset.sharpText:
+            expect(paperPx.r, greaterThan(225));
+            expect(inkPx.r, lessThan(70));
         }
       }
     });
@@ -509,6 +516,8 @@ void main() {
           }
         }
       },
+      // Runs every preset twice; give slow CI machines room.
+      timeout: const Timeout(Duration(minutes: 3)),
     );
   });
 }

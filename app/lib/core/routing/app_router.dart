@@ -320,6 +320,18 @@ final appRouterProvider = Provider<GoRouter>((ref) {
 
   return GoRouter(
     initialLocation: ScanItRoutes.home,
+    // Files opened from other apps arrive through OpenWithService. If the
+    // platform ever forwards a raw content:// or file:// URI as a route,
+    // open it in the viewer instead of showing "Page Not Found".
+    redirect: (context, state) {
+      final uri = state.uri;
+      if (uri.scheme == 'content' || uri.scheme == 'file') {
+        return uri.scheme == 'file'
+            ? ViewerRoutes.filePath(uri.toFilePath())
+            : ScanItRoutes.home;
+      }
+      return null;
+    },
     routes: [
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) {

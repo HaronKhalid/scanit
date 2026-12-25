@@ -29,7 +29,16 @@ enum FilterPreset {
   magic,
 
   /// Whiteboard: evens out lighting to a white board and boosts marker ink.
-  whiteboard;
+  whiteboard,
+
+  /// Natural colours with shadows and uneven lighting removed.
+  noShadow,
+
+  /// Rich, saturated colours for coloured documents, flyers and charts.
+  vivid,
+
+  /// Strong local contrast for faded receipts and light print (grayscale).
+  sharpText;
 
   static FilterPreset fromName(String? value) {
     return FilterPreset.values.firstWhere(

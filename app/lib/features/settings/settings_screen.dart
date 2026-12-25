@@ -18,7 +18,7 @@ import '../library/library_ui.dart';
 import 'storage_analyzer.dart';
 
 /// App version shown in About (kept in sync with pubspec `version`).
-const String kScanItVersion = '1.1.3';
+const String kScanItVersion = '1.1.4';
 
 /// Me & settings (v1.1 design): on-device profile card, scanning and
 /// document defaults, theme, EN/UR language, storage analyzer, privacy and

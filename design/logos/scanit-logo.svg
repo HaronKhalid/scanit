@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 72 72" width="512" height="512" role="img" aria-label="ScanIt logo">
+  <rect width="72" height="72" rx="18" fill="#2350E6"/>
+  <path d="M20 30V22a2 2 0 0 1 2-2h8M42 20h8a2 2 0 0 1 2 2v8M52 42v8a2 2 0 0 1-2 2h-8M30 52h-8a2 2 0 0 1-2-2v-8" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round"/>
+  <path d="M16 36h40" stroke="#F26B1D" stroke-width="4" stroke-linecap="round"/>
+</svg>

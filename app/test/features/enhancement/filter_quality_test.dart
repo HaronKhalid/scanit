@@ -100,4 +100,48 @@ void main() {
     expect(lumAt(out, 385, 15), greaterThan(220));
     expect(lumAt(out, 200, 43), lessThan(60));
   });
+
+  test('magic lifts a sharp grey shadow cast across the page', () async {
+    const w = 400, h = 520;
+    final im = img.Image(width: w, height: h, numChannels: 3);
+    for (var y = 0; y < h; y++) {
+      for (var x = 0; x < w; x++) {
+        // Diagonal hard-edged shadow (like a phone held over the page).
+        final shadow = y > 120 && x > 40 + (y - 120) * 0.6 && y < 360;
+        final v = shadow ? 128 : 232;
+        im.setPixelRgb(x, y, v, v, v + 3);
+      }
+    }
+    for (var row = 0; row < 10; row++) {
+      img.fillRect(
+        im,
+        x1: 30,
+        y1: 60 + row * 40,
+        x2: 370,
+        y2: 66 + row * 40,
+        color: img.ColorRgb8(30, 30, 35),
+      );
+    }
+    final dir = await Directory.systemTemp.createTemp('shadow');
+    addTearDown(() => dir.delete(recursive: true));
+    final src = '${dir.path}/src.png';
+    File(src).writeAsBytesSync(img.encodePng(im));
+    await processPageInIsolate(
+      ProcessPageRequest(
+        sourcePath: src,
+        outputPath: '${dir.path}/out.jpg',
+        thumbPath: '${dir.path}/thumb.jpg',
+        params: const EnhancementParams(autoDeskew: false),
+        maxOutputDim: 0,
+        jpegQuality: 95,
+      ),
+      useIsolate: false,
+    );
+    final out = img.decodeJpg(File('${dir.path}/out.jpg').readAsBytesSync())!;
+    // Paper inside and outside the shadow both end up near white.
+    expect(lumAt(out, 20, 300), greaterThan(215)); // unshadowed paper
+    expect(lumAt(out, 330, 250), greaterThan(205)); // deep in the shadow
+    // Text inside the shadow stays dark and readable.
+    expect(lumAt(out, 340, 223), lessThan(110));
+  });
 }

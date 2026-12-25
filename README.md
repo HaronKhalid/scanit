@@ -2,26 +2,28 @@
 
 <div align="center">
 
-<img src="design/logos/concept-1.png" alt="ScanIt app icon" width="128" height="128" />
+<img src="design/logos/scanit-logo.png" alt="ScanIt app icon" width="128" height="128" />
 
-**A fast, private, 100% offline document scanner for Android — with English and Urdu OCR.**
+**A fast, private, 100% offline document scanner, PDF toolkit and document reader for Android — with English and Urdu OCR.**
 
 [![Latest Release](https://img.shields.io/github/v/release/HaronKhalid/scanit?style=for-the-badge)](https://github.com/HaronKhalid/scanit/releases/latest)
 [![License](https://img.shields.io/badge/License-Permissive-334155?style=for-the-badge)](docs/LICENSES.md)
 [![Platform](https://img.shields.io/badge/Platform-Android-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://github.com/HaronKhalid/scanit)
 [![Flutter](https://img.shields.io/badge/Flutter-3.47.9-02569B?style=for-the-badge&logo=flutter&logoColor=white)](https://flutter.dev/)
 
-[Download APK](https://github.com/HaronKhalid/scanit/releases/latest) · [Features](#features) · [Screenshots](#screenshots) · [Build from source](#build-from-source) · [Documentation](#documentation)
+[Download APK](https://github.com/HaronKhalid/scanit/releases/latest) · [Features](#features) · [Design](#design) · [Build from source](#build-from-source) · [Documentation](#documentation)
 
 </div>
 
-ScanIt is an open-source Android document scanner that keeps documents and OCR processing on your device. Capture or import pages, straighten and enhance them, extract English or Urdu text, annotate PDFs, and export searchable PDFs or editable Word documents — with no accounts, ads, analytics, or internet permission.
+ScanIt is an open-source Android document scanner that keeps documents and OCR processing on your device. Scan pages with automatic edge detection, clean them up with document filters, extract English or Urdu text, sign and edit PDFs, use 15+ PDF tools, and open Word, PowerPoint, Excel and PDF files without any other app — with no accounts, ads, analytics, or internet permission.
 
 ## Why ScanIt
 
 - **Private by design:** Capture, OCR, image processing, PDF generation, and document storage remain offline.
 - **English + Urdu OCR:** Recognize and copy text in English and Urdu, including RTL-aware document workflows.
-- **Built for real documents:** Auto edge detection, perspective correction, deskew, filters, watermarks, signatures, and annotations.
+- **Built for real documents:** Reliable paper edge detection, perspective correction, deskew, shadow removal, detail-preserving filters, watermarks, signatures, and annotations.
+- **Reads your files:** Open PDF, Word, PowerPoint, Excel, OpenDocument, RTF, CSV and text files in the app — or straight from WhatsApp, Gmail and file managers via *Open with ScanIt*.
+- **A full PDF toolkit:** Merge, split, compress, password-protect (AES-128), reorder, watermark, sign, and convert between PDF, Word, images and Office formats.
 - **Local document library:** Organize pages and documents in folders, search cached OCR text, merge or split PDFs, and export locally.
 - **Lightweight Android app:** Designed for Android 7.0+ (API 24+) with responsive phone and tablet layouts.
 
@@ -35,32 +37,26 @@ Get the latest signed APK or App Bundle from the **[GitHub Releases page](https:
 
 | Area | Capabilities |
 |---|---|
-| Camera | Live edge detection, 8-point perspective correction, multi-page capture, inactivity camera release |
-| Import | Android Photo Picker, local images, and PDFs through Storage Access Framework |
-| Enhancement | Original, black & white, grayscale, color, and magic filters; brightness, contrast, deskew, shadow removal, crop, and rotation |
+| Camera | Line-based live paper detection (handles light desks, pages filling the frame or partly out of view), multi-page capture, flash, quality presets, camera released when idle |
+| Scan modes | Document, ID card (front + back on one A4 page), Book (spread split into pages), QR code (live, offline), Whiteboard, Passport photo (6-up 4×6″ print sheet) |
+| Enhancement | Magic, No shadow, Sharp text, Vivid, Color, Grayscale, B&W, Whiteboard and Original filters; shadow removal that protects photos; brightness, contrast and tilt with instant preview and double-tap reset |
+| Document reader | PDF, DOCX, PPTX, XLSX, ODT/ODS/ODP, RTF, CSV/TSV and text; legacy DOC/XLS/PPT as text; search, zoom, slideshow mode, convert to PDF |
+| PDF tools | Merge, split, compress, protect with password, reorder/rotate, watermark, sign, extract text, PDF ↔ JPG, image → PDF, PDF → Word, Word/Excel/PowerPoint → PDF |
 | OCR | Offline Tesseract 5 recognition for English and Urdu; copyable text and normalized word positions |
-| Export | Searchable PDF with OCR text layer, Word (`.docx`) export, and public Android Downloads export |
-| Editing | Reorder, delete, rotate, merge, split, highlight, ink, text and shape annotations |
-| Reader | Hardware-accelerated PDF rendering, pinch zoom, page navigation, English/Urdu search, and match highlights |
-| Library | Folders, titles, OCR search, sorting, sharing, and local SQLite indexing |
+| Export | Searchable PDF, Word (`.docx`), JPG (zip for multi-page) and plain text; share or save to Downloads |
+| Editing | Reorder, delete, rotate, highlight, draw, text, shapes; signatures by drawing, typing or scanning one from paper |
+| Library | Home dashboard, folders, starred files, search across titles and OCR text, notifications, onboarding |
 | Privacy | No accounts, ads, trackers, or network access; local `scanit_vault/` storage and `scanit.db` index |
-| Interface | Light, Dark, and System themes; English and Urdu with RTL support |
+| Interface | Cobalt design with Space Grotesk headings, Light/Dark/System themes, English and Urdu with RTL, phone and tablet layouts |
 
-## Screenshots
+## Design
 
-The interface is built as a responsive 9-screen Android experience:
+The v1.1 interface follows the ScanIt design system: a cobalt (`#2350E6`) brand, scan-orange (`#F26B1D`) accents, Inter body text and Space Grotesk headings, with Home, Files, Tools and Me tabs around a central Scan button.
 
-| Light mode | Dark mode |
-|:---:|:---:|
-| <img src="docs/screenshots/screens-light.png" alt="ScanIt light mode interface" width="100%" /> | <img src="docs/screenshots/screens-dark.png" alt="ScanIt dark mode interface" width="100%" /> |
-
-Core screens: Library, Camera Scanner, Crop & Perspective, Enhance & Filters, OCR Editor, Document Editor & Watermark, Signature Pad, Document Reader, and Settings.
-
-- [Brand marks and icons](design/README.md)
-- [Interactive screen preview](design/screens/preview.html)
+- [v1.1 screen designs](design/v1.1/) — mobile, tablet and style guide
+- [Logo](design/logos/scanit-logo.svg)
 - [Design system and tokens](design/design-system/design-system.md)
 - [User flows](design/flows/user-flows.md)
-- [Phone and tablet wireframes](design/wireframes/wireframes.md)
 
 ## Technology
 
@@ -68,9 +64,10 @@ Core screens: Library, Camera Scanner, Crop & Perspective, Enhance & Filters, OC
 |---|---|
 | Application | Flutter 3.47.9 and Dart 3.13.7 |
 | State and routing | Riverpod and go_router |
-| Camera and image processing | CameraX, Android Photo Picker, SAF, Dart `Isolate` workers |
+| Camera and image processing | CameraX, Android Photo Picker, SAF, pure-Dart edge detection and filters in `Isolate` workers |
 | OCR | Tesseract 5 via tesseract4android with English and Urdu models |
-| Documents | `pdf`, `pdfx`, Android `PdfRenderer`, and pure-Dart OOXML `.docx` generation |
+| Documents | `pdf`, `pdf_cos`/`pdf_document` (incl. AES encryption), `pdfx`, pure-Dart DOCX/PPTX/XLSX/ODF parsing and `.docx` generation |
+| QR codes | `zxing2` (pure Dart, offline) |
 | Storage | SQLite, `path_provider`, and SharedPreferences |
 | Localization | English and Urdu (RTL) |
 

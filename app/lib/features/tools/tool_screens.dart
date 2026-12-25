@@ -12,6 +12,7 @@ import 'package:path/path.dart' as p;
 import '../../core/models/models.dart';
 import '../../core/storage/library_repository.dart';
 import '../../core/theme/scanit_tokens.dart';
+import '../../core/widgets/resettable_slider.dart';
 import '../../core/widgets/scanit_ui.dart';
 import '../editor/pdf_manipulation_service.dart';
 import '../export/docx_export_service.dart';
@@ -1198,6 +1199,7 @@ class _WatermarkToolScreenState extends ConsumerState<WatermarkToolScreen>
               const SizedBox(height: 8),
               _SliderRow(
                 label: 'Opacity',
+                defaultValue: 0.2,
                 value: _opacity,
                 min: 0.05,
                 max: 0.8,
@@ -1206,6 +1208,7 @@ class _WatermarkToolScreenState extends ConsumerState<WatermarkToolScreen>
               ),
               _SliderRow(
                 label: 'Angle',
+                defaultValue: -35,
                 value: _angle,
                 min: -90,
                 max: 90,
@@ -1214,6 +1217,7 @@ class _WatermarkToolScreenState extends ConsumerState<WatermarkToolScreen>
               ),
               _SliderRow(
                 label: 'Size',
+                defaultValue: 40,
                 value: _size,
                 min: 16,
                 max: 96,
@@ -1266,6 +1270,7 @@ class _SliderRow extends StatelessWidget {
     required this.min,
     required this.max,
     required this.display,
+    required this.defaultValue,
     required this.onChanged,
   });
 
@@ -1274,23 +1279,28 @@ class _SliderRow extends StatelessWidget {
   final double min;
   final double max;
   final String display;
+  final double defaultValue;
   final ValueChanged<double> onChanged;
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        SizedBox(width: 64, child: Text(label)),
-        Expanded(
-          child: Slider(
-            value: value.clamp(min, max),
-            min: min,
-            max: max,
-            onChanged: onChanged,
+    return ResetOnDoubleTap(
+      onReset: () => onChanged(defaultValue),
+      child: Row(
+        children: [
+          SizedBox(width: 64, child: Text(label)),
+          Expanded(
+            child: ResettableSlider(
+              value: value,
+              min: min,
+              max: max,
+              defaultValue: defaultValue,
+              onChanged: onChanged,
+            ),
           ),
-        ),
-        SizedBox(width: 48, child: Text(display, textAlign: TextAlign.end)),
-      ],
+          SizedBox(width: 48, child: Text(display, textAlign: TextAlign.end)),
+        ],
+      ),
     );
   }
 }

@@ -145,7 +145,7 @@ QuadPoints? _detectDocumentQuadSync(
   // 0. Primary: line-based detector (robust to broken/faint edges, light
   // backgrounds and pages touching the frame).
   final byLines = detectQuadByLines(plane.data, w, h);
-  if (byLines != null) return byLines;
+  if (byLines != null && _looksLikePaper(plane, byLines)) return byLines;
 
   // 1. Gaussian blur (5x5 separable) to suppress sensor noise & fine text.
   final blurred = _gaussianBlur5x5(plane.data, w, h);
@@ -176,13 +176,11 @@ QuadPoints? _detectDocumentQuadSync(
     strictForeground: false,
   );
 
-  if (bestTight != null && bestLinked != null) {
-    return bestTight.score >= bestLinked.score
-        ? bestTight.quad
-        : bestLinked.quad;
+  final edgeCandidates = [?bestTight, ?bestLinked]
+    ..sort((a, b) => b.score.compareTo(a.score));
+  for (final c in edgeCandidates) {
+    if (_looksLikePaper(plane, c.quad)) return c.quad;
   }
-  if (bestTight != null) return bestTight.quad;
-  if (bestLinked != null) return bestLinked.quad;
 
   // 5. Fallback: Otsu bright foreground segmentation with 5x5 closing and
   // strict 4-edge gradient + interior-vs-exterior contrast verification.
@@ -191,7 +189,7 @@ QuadPoints? _detectDocumentQuadSync(
     w,
     h,
   );
-  return _findBestQuadFromMask(
+  final fg = _findBestQuadFromMask(
     fgMask,
     w,
     h,
@@ -199,6 +197,72 @@ QuadPoints? _detectDocumentQuadSync(
     blurred: blurred,
     strictForeground: true,
   )?.quad;
+  return fg != null && _looksLikePaper(plane, fg) ? fg : null;
+}
+
+/// Rejects outlines around things that are not a page (keyboard keys, dark
+/// objects, screens): the inside must be clearly brighter than the rest of
+/// the frame, reasonably bright in absolute terms, and mostly even (paper
+/// with some ink), not busy texture.
+bool _looksLikePaper(_LumaPlane plane, QuadPoints quad) {
+  final w = plane.width;
+  final h = plane.height;
+  final data = plane.data;
+  final c = quad.corners;
+  final inside = <int>[];
+  for (var vi = 0; vi < 9; vi++) {
+    final v = 0.12 + 0.76 * vi / 8;
+    final lx = c[0].x + (c[3].x - c[0].x) * v;
+    final ly = c[0].y + (c[3].y - c[0].y) * v;
+    final rx = c[1].x + (c[2].x - c[1].x) * v;
+    final ry = c[1].y + (c[2].y - c[1].y) * v;
+    for (var ui = 0; ui < 9; ui++) {
+      final u = 0.12 + 0.76 * ui / 8;
+      final x = ((lx + (rx - lx) * u) * (w - 1)).round().clamp(0, w - 1);
+      final y = ((ly + (ry - ly) * u) * (h - 1)).round().clamp(0, h - 1);
+      inside.add(data[y * w + x]);
+    }
+  }
+  inside.sort();
+  // Pixels outside the outline (the surroundings).
+  bool isInside(double x, double y) {
+    var sign = 0;
+    for (var i = 0; i < 4; i++) {
+      final a = c[i], b = c[(i + 1) % 4];
+      final cr = (b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x);
+      final sgn = cr >= 0 ? 1 : -1;
+      if (sign == 0) {
+        sign = sgn;
+      } else if (sgn != sign) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  final outside = <int>[];
+  for (var gy = 0; gy < 24; gy++) {
+    for (var gx = 0; gx < 24; gx++) {
+      final nx = (gx + 0.5) / 24, ny = (gy + 0.5) / 24;
+      if (isInside(nx, ny)) continue;
+      outside.add(data[(ny * (h - 1)).round() * w + (nx * (w - 1)).round()]);
+    }
+  }
+  final paper = inside[(inside.length * 0.6).floor()];
+  if (outside.length >= 30) {
+    outside.sort();
+    final surround = outside[outside.length ~/ 2];
+    final brightPage = paper >= 105 && paper - surround >= 25;
+    // A dark page on a bright surface (e.g. a dark card on a white desk).
+    final darkPage = surround >= 150 && surround - paper >= 35;
+    if (!brightPage && !darkPage) return false;
+  } else if (paper < 105) {
+    // The page fills the frame: it should still look like paper.
+    return false;
+  }
+  // Most of the inside should sit near the paper level.
+  final near = inside.where((v) => (v - paper).abs() <= 40).length;
+  return near >= inside.length * 0.55;
 }
 
 _LumaPlane? _extractDownscaledLuma(
@@ -1227,8 +1291,9 @@ ProcessedImageResult _processPageSync(ProcessPageRequest request) {
   }
 
   // 4. Shadow removal via morphological closing illumination normalization.
-  if (request.params.shadowRemoval &&
-      request.params.filter != FilterPreset.original) {
+  if ((request.params.shadowRemoval &&
+          request.params.filter != FilterPreset.original) ||
+      request.params.filter == FilterPreset.noShadow) {
     current = _removeShadows(current);
   }
 
@@ -1724,10 +1789,13 @@ List<double>? _fitQuadraticSurface(
 _IllumMap _paperIlluminationMap(img.Image src) {
   final w = src.width;
   final h = src.height;
-  final tile = math.max(12, math.max(w, h) ~/ 36);
+  final tile = math.max(10, math.max(w, h) ~/ 56);
   final gw = math.max(1, (w / tile).ceil());
   final gh = math.max(1, (h / tile).ceil());
   final raw = Float64List(gw * gh);
+  // Mean colourfulness of each tile: shadows on paper are grey, photos and
+  // coloured boxes are not.
+  final chroma = Float64List(gw * gh);
   final hist = Int32List(256);
   final step = math.max(1, tile ~/ 12);
   for (var ty = 0; ty < gh; ty++) {
@@ -1736,6 +1804,7 @@ _IllumMap _paperIlluminationMap(img.Image src) {
       var n = 0;
       final x0 = tx * tile, y0 = ty * tile;
       final x1 = math.min(w, x0 + tile), y1 = math.min(h, y0 + tile);
+      var chromaSum = 0.0;
       for (var y = y0; y < y1; y += step) {
         for (var x = x0; x < x1; x += step) {
           final p = src.getPixel(x, y);
@@ -1743,9 +1812,13 @@ _IllumMap _paperIlluminationMap(img.Image src) {
             0,
             255,
           )]++;
+          final mx = math.max(p.r, math.max(p.g, p.b));
+          final mn = math.min(p.r, math.min(p.g, p.b));
+          chromaSum += mx - mn;
           n++;
         }
       }
+      chroma[ty * gw + tx] = n == 0 ? 0 : chromaSum / n;
       // 90th percentile ≈ paper brightness even with dense text.
       final target = (n * 0.90).ceil();
       var acc = 0;
@@ -1791,14 +1864,19 @@ _IllumMap _paperIlluminationMap(img.Image src) {
         for (var tx = 0; tx < gw; tx++) {
           final i = ty * gw + tx;
           final fit = _evalQuadratic(coef, tx / gw, ty / gh);
-          if (raw[i] < fit - 20) fixed[i] = math.max(fit, raw[i]);
+          // Grey dark tiles are shadowed paper: keep their own level so the
+          // shadow is lifted. Colourful dark tiles are pictures: protect.
+          if (raw[i] < fit - 20 && chroma[i] >= 22) {
+            fixed[i] = math.max(fit, raw[i]);
+          }
         }
       }
     }
   }
-  // Two passes of 3x3 smoothing for gradual lighting.
+  // One pass of 3x3 smoothing: gradual lighting stays smooth while sharp
+  // shadow edges stay reasonably tight.
   var cur = fixed;
-  for (var pass = 0; pass < 2; pass++) {
+  for (var pass = 0; pass < 1; pass++) {
     final next = Float64List(gw * gh);
     for (var ty = 0; ty < gh; ty++) {
       for (var tx = 0; tx < gw; tx++) {
@@ -1898,7 +1976,44 @@ img.Image _applyFilterPreset(img.Image src, FilterPreset filter) {
       return _applySauvolaBw(src);
     case FilterPreset.whiteboard:
       return applyWhiteboardFilter(src);
+    case FilterPreset.noShadow:
+      // Lighting is already evened out by shadow removal; keep natural
+      // colours and only crisp up edges a little.
+      return _unsharpLuma(src, amount: 0.3, threshold: 6);
+    case FilterPreset.vivid:
+      return _toneDocument(src, gamma: 1.1, saturation: 1.5, sharpen: 0.5);
+    case FilterPreset.sharpText:
+      return _applySharpText(src);
   }
+}
+
+/// Faded receipts and light print: local contrast boost (difference from a
+/// wide blur) on luminance, deeper ink, strong edge sharpening; grayscale.
+img.Image _applySharpText(img.Image src) {
+  final w = src.width;
+  final h = src.height;
+  final lum = Uint8List(w * h);
+  for (var y = 0; y < h; y++) {
+    for (var x = 0; x < w; x++) {
+      final p = src.getPixel(x, y);
+      lum[y * w + x] = (0.299 * p.r + 0.587 * p.g + 0.114 * p.b).round().clamp(
+        0,
+        255,
+      );
+    }
+  }
+  final radius = math.max(4, math.min(w, h) ~/ 90);
+  final local = _boxBlur(lum, w, h, radius);
+  final boosted = img.Image(width: w, height: h, numChannels: 3);
+  for (var i = 0; i < w * h; i++) {
+    final l = lum[i].toDouble();
+    // Amplify detail relative to the neighbourhood: faint strokes darken,
+    // solid areas keep their tone (the tone curve then whitens the paper).
+    final v = l + (l - local[i]) * 1.3;
+    final o = v.round().clamp(0, 255);
+    boosted.setPixelRgb(i % w, i ~/ w, o, o, o);
+  }
+  return _toneDocument(boosted, gamma: 1.35, saturation: 1.0, sharpen: 0.8);
 }
 
 /// Whiteboard clean-up: estimates the (uneven) board illumination on a
@@ -2058,7 +2173,16 @@ double _sCurve(double x, double gain) {
   return ((sig - minSig) / (maxSig - minSig)).clamp(0.0, 1.0);
 }
 
-img.Image _applyMagicDocument(img.Image src) {
+img.Image _applyMagicDocument(img.Image src) =>
+    _toneDocument(src, gamma: 1.18, saturation: 1.12, sharpen: 0.55);
+
+/// Shared document tone mapping used by Magic, Vivid and Sharp text.
+img.Image _toneDocument(
+  img.Image src, {
+  required double gamma,
+  required double saturation,
+  required double sharpen,
+}) {
   // Clean, readable pages that keep detail: gentle black point, paper to
   // white with a soft shoulder (no hard clip of light greys), mid-tones
   // slightly deepened for text contrast, colour kept, and noise-aware
@@ -2097,7 +2221,7 @@ img.Image _applyMagicDocument(img.Image src) {
   for (var v = 0; v < 256; v++) {
     final t = ((v - black) / range).clamp(0.0, 1.2);
     // Mid-tone deepening for crisper text.
-    var o = t <= 1.0 ? math.pow(t, 1.18).toDouble() : 1.0;
+    var o = t <= 1.0 ? math.pow(t, gamma).toDouble() : 1.0;
     // Soft shoulder: near-paper tones roll smoothly into white.
     if (t > 0.86) {
       final k = ((t - 0.86) / 0.14).clamp(0.0, 1.0);
@@ -2118,7 +2242,7 @@ img.Image _applyMagicDocument(img.Image src) {
       final gain = nl / l;
       double ch(num c) {
         final scaled = c * gain;
-        return nl + (scaled - nl) * 1.12;
+        return nl + (scaled - nl) * saturation;
       }
 
       toned.setPixelRgb(
@@ -2130,7 +2254,7 @@ img.Image _applyMagicDocument(img.Image src) {
       );
     }
   }
-  return _unsharpLuma(toned, amount: 0.55, threshold: 6);
+  return _unsharpLuma(toned, amount: sharpen, threshold: 6);
 }
 
 /// Unsharp mask on a 3x3 Gaussian; differences below [threshold] (noise,

@@ -12,6 +12,7 @@ import '../../core/storage/library_repository.dart';
 import '../../core/storage/settings_repository.dart';
 import '../../core/storage/vault_storage.dart';
 import '../../core/theme/scanit_tokens.dart';
+import '../../core/widgets/resettable_slider.dart';
 import '../../l10n/app_localizations.dart';
 import 'image_pipeline.dart';
 
@@ -485,6 +486,9 @@ class _EnhanceFilterScreenState extends ConsumerState<EnhanceFilterScreen> {
         FilterPreset.color => l10n.filterColor,
         FilterPreset.magic => l10n.filterMagic,
         FilterPreset.whiteboard => 'Whiteboard',
+        FilterPreset.noShadow => 'No shadow',
+        FilterPreset.vivid => 'Vivid',
+        FilterPreset.sharpText => 'Sharp text',
       };
 
   @override
@@ -681,6 +685,9 @@ class _EnhanceFilterScreenState extends ConsumerState<EnhanceFilterScreen> {
       FilterPreset.grayscale,
       FilterPreset.color,
       FilterPreset.magic,
+      FilterPreset.noShadow,
+      FilterPreset.sharpText,
+      FilterPreset.vivid,
       FilterPreset.whiteboard,
     ];
 
@@ -839,6 +846,7 @@ class _EnhanceFilterScreenState extends ConsumerState<EnhanceFilterScreen> {
                       value: _params.brightness,
                       min: -1.0,
                       max: 1.0,
+                      defaultValue: 0,
                       onChanged: (v) =>
                           _updateParams(_params.copyWith(brightness: v)),
                     ),
@@ -848,6 +856,7 @@ class _EnhanceFilterScreenState extends ConsumerState<EnhanceFilterScreen> {
                       value: _params.contrast,
                       min: 0.5,
                       max: 2.0,
+                      defaultValue: 1,
                       onChanged: (v) =>
                           _updateParams(_params.copyWith(contrast: v)),
                     ),
@@ -858,6 +867,7 @@ class _EnhanceFilterScreenState extends ConsumerState<EnhanceFilterScreen> {
                       value: _params.fineSkewDegrees,
                       min: -15.0,
                       max: 15.0,
+                      defaultValue: 0,
                       onChanged: (v) =>
                           _updateParams(_params.copyWith(fineSkewDegrees: v)),
                     ),
@@ -879,6 +889,7 @@ class _SliderRow extends StatelessWidget {
     required this.value,
     required this.min,
     required this.max,
+    required this.defaultValue,
     required this.onChanged,
   });
 
@@ -887,37 +898,44 @@ class _SliderRow extends StatelessWidget {
   final double value;
   final double min;
   final double max;
+  final double defaultValue;
   final ValueChanged<double> onChanged;
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        SizedBox(
-          width: 84,
-          child: Text(label, style: Theme.of(context).textTheme.bodySmall),
-        ),
-        Expanded(
-          child: Semantics(
-            label: '$label $valueText',
-            slider: true,
-            child: Slider(
-              value: value.clamp(min, max),
-              min: min,
-              max: max,
-              onChanged: onChanged,
+    final changed = (value - defaultValue).abs() > 1e-3;
+    return ResetOnDoubleTap(
+      onReset: () => onChanged(defaultValue),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 84,
+            child: Text(label, style: Theme.of(context).textTheme.bodySmall),
+          ),
+          Expanded(
+            child: Semantics(
+              label: '$label $valueText',
+              slider: true,
+              child: ResettableSlider(
+                value: value,
+                min: min,
+                max: max,
+                defaultValue: defaultValue,
+                onChanged: onChanged,
+              ),
             ),
           ),
-        ),
-        SizedBox(
-          width: 48,
-          child: Text(
-            valueText,
-            textAlign: TextAlign.end,
-            style: Theme.of(context).textTheme.labelSmall,
+          SizedBox(
+            width: 48,
+            child: Text(
+              valueText,
+              textAlign: TextAlign.end,
+              style: Theme.of(context).textTheme.labelSmall
+                  ?.copyWith(fontWeight: changed ? FontWeight.w700 : null),
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
